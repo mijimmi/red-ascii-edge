@@ -1,0 +1,15 @@
+{
+	"author": "Jimmy",
+	"id": "com.local.audiodeck",
+	"name": "Audio Deck",
+	"description": "Media player with a per-app volume mixer, your Spotify library or burning lyrics, in red and black ASCII. These need AudioDeckHelper.exe running. Lyrics come from lrclib.net.",
+	"version": "1.5.0",
+	"preview_icon": "resources/icon.svg",
+	"min_app_version": "5.54",
+	"min_framework_version": "1.10.0",
+	"os": [{ "platform": "windows" }],
+	"supported_devices": [{ "type": "dashboard_lcd", "features": ["sensor-screen"] }],
+	"interactive": true,
+	"required_plugins": ["widgetbuilder.mediadataprovider:Media:1.1"],
+	"permissions": [{ "type": "url", "domain": "127.0.0.1", "port": 47815 }, { "type": "url", "domain": "lrclib.net" }]
+}

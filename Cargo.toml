@@ -1,0 +1,18 @@
+[workspace]
+members = ["helpers/*", "edge-touch-fix"]
+resolver = "2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# The dock's helper outlives a request that goes wrong, so it unwinds instead of aborting.
+[profile.release-unwind]
+inherits = "release"
+panic = "unwind"
+
+[profile.release.package.edge-touch-fix]
+opt-level = "z"

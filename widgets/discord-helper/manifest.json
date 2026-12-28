@@ -1,0 +1,17 @@
+{
+  "author": "Local",
+  "id": "com.local.discordhelper",
+  "name": "Discord Helper",
+  "description": "See who is talking, mute, deafen, hang up, switch servers and read pings. Needs the Discord Helper program running on this PC.",
+  "version": "1.2.1",
+  "preview_icon": "resources/icon.svg",
+  "min_app_version": "5.54",
+  "min_framework_version": "1.10.0",
+  "os": [{ "platform": "windows" }],
+  "supported_devices": [{ "type": "dashboard_lcd", "features": ["sensor-screen"] }],
+  "interactive": true,
+  "permissions": [
+    { "type": "url", "domain": "127.0.0.1", "port": 47831 },
+    { "type": "url", "domain": "cdn.discordapp.com" }
+  ]
+}

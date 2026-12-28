@@ -1,0 +1,13 @@
+target/
+dist/
+node_modules/
+__pycache__/
+.venv/
+
+# Never commit these: they hold sign-ins, pairing codes or chats.
+config.json
+*.dat
+chats.json
+data/
+*.icuewidget
+*.log

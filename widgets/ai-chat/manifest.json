@@ -1,0 +1,16 @@
+{
+  "author": "Jimmy",
+  "id": "com.jimmy.aichat",
+  "name": "AI Chat",
+  "description": "Chat with Claude and Antigravity models by text or voice, and answer chats open in their desktop apps.",
+  "version": "1.6.1",
+  "preview_icon": "resources/icon.svg",
+  "min_app_version": "5.54",
+  "min_framework_version": "1.0.0",
+  "os": [{ "platform": "windows" }],
+  "supported_devices": [{ "type": "dashboard_lcd", "features": ["sensor-screen"] }],
+  "interactive": true,
+  "permissions": [
+    { "type": "url", "domain": "127.0.0.1", "port": 47850 }
+  ]
+}

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>tr('Weather & Clock')</title>
+  <link rel="icon" type="image/svg+xml" href="resources/icon.svg" />
+  <link rel="stylesheet" href="styles/widget.css" />
+  <meta name="x-icue-property" content="city" data-label="tr('City (blank = auto)')" data-type="textfield" data-default="''" />
+  <meta name="x-icue-property" content="tempUnit" data-label="tr('Temperature unit')" data-type="combobox" data-default="'c'" data-values="[{'key':'c','value':tr('Celsius (°C)')},{'key':'f','value':tr('Fahrenheit (°F)')}]" />
+  <meta name="x-icue-property" content="skyEffect" data-label="tr('Sky particles')" data-type="combobox" data-default="'auto'" data-values="[{'key':'auto','value':tr('Live Weather')},{'key':'clear-day','value':tr('Clear Day (Sun Rays)')},{'key':'clear-night','value':tr('Clear Night (Starfield)')},{'key':'cloudy','value':tr('Cloudy')},{'key':'rain','value':tr('Rain')},{'key':'storm','value':tr('Thunderstorm')},{'key':'snow','value':tr('Snow')},{'key':'fog','value':tr('Fog')},{'key':'off','value':tr('Off')}]" />
+  <meta name="x-icue-property" content="clockFormat" data-label="tr('Clock format')" data-type="combobox" data-default="'24h'" data-values="[{'key':'24h','value':'24h'},{'key':'12h','value':'12h'}]" />
+  <meta name="x-icue-property" content="showSeconds" data-label="tr('Show seconds')" data-type="switch" data-default="true" />
+  <meta name="x-icue-property" content="tz1" data-label="tr('World Zone 1')" data-type="textfield" data-default="'Asia/Tokyo'" />
+  <meta name="x-icue-property" content="tz2" data-label="tr('World Zone 2')" data-type="textfield" data-default="'Europe/London'" />
+  <meta name="x-icue-property" content="tz3" data-label="tr('World Zone 3')" data-type="textfield" data-default="'America/New_York'" />
+  <meta name="x-icue-property" content="tz4" data-label="tr('World Zone 4 (optional)')" data-type="textfield" data-default="''" />
+  <script type="application/json" id="x-icue-groups">
+  [
+    { "title": "tr('Weather')", "properties": ["city", "tempUnit", "skyEffect"] },
+    { "title": "tr('Clock & Zones')", "properties": ["clockFormat", "showSeconds", "tz1", "tz2", "tz3", "tz4"] }
+  ]
+  </script>
+</head>
+<body>
+  <div id="root">
+    <canvas id="sky" aria-hidden="true"></canvas>
+    <div id="vignette" aria-hidden="true"></div>
+    <div id="scanlines" aria-hidden="true"></div>
+    <main id="app"></main>
+    <div id="over"></div>
+  </div>
+  <script src="scripts/sky.js"></script>
+  <script src="scripts/poster.js"></script>
+  <script src="scripts/widget.js"></script>
+</body>
+</html>

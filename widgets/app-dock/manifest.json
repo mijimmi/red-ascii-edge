@@ -1,0 +1,16 @@
+{
+  "author": "Jimmy",
+  "id": "com.local.appdock",
+  "name": "App Dock",
+  "description": "Recent apps and window manager in red and black ASCII. Switch, launch, or minimize windows with one tap. Needs App Dock Helper running on this PC.",
+  "version": "1.0.0",
+  "preview_icon": "resources/icon.svg",
+  "min_app_version": "5.54",
+  "min_framework_version": "1.10.0",
+  "os": [{ "platform": "windows" }],
+  "supported_devices": [{ "type": "dashboard_lcd", "features": ["sensor-screen"] }],
+  "interactive": true,
+  "permissions": [
+    { "type": "url", "domain": "127.0.0.1", "port": 47865 }
+  ]
+}

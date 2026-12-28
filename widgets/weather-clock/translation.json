@@ -1,0 +1,29 @@
+{
+  "en": {
+    "translation": {
+      "Weather & Clock": "Weather & Clock",
+      "Weather": "Weather",
+      "Clock & Zones": "Clock & Zones",
+      "City (blank = auto)": "City (blank = auto)",
+      "Temperature unit": "Temperature unit",
+      "Celsius (°C)": "Celsius (°C)",
+      "Fahrenheit (°F)": "Fahrenheit (°F)",
+      "Sky particles": "Sky particles",
+      "Live Weather": "Live Weather",
+      "Clear Day (Sun Rays)": "Clear Day (Sun Rays)",
+      "Clear Night (Starfield)": "Clear Night (Starfield)",
+      "Cloudy": "Cloudy",
+      "Rain": "Rain",
+      "Thunderstorm": "Thunderstorm",
+      "Snow": "Snow",
+      "Fog": "Fog",
+      "Off": "Off",
+      "Clock format": "Clock format",
+      "Show seconds": "Show seconds",
+      "World Zone 1": "World Zone 1",
+      "World Zone 2": "World Zone 2",
+      "World Zone 3": "World Zone 3",
+      "World Zone 4 (optional)": "World Zone 4 (optional)"
+    }
+  }
+}

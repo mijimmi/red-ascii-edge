@@ -1,0 +1,13 @@
+#audio-deck {
+  --ad-bg: #050001; --ad-faint: #570c11; --ad-dim: #bf262d; --ad-main: #f72a30; --ad-hot: #ffeae4; /* six-digit hex only */
+  position: relative; width: 100%; height: 100%; overflow: hidden; background: var(--ad-bg);
+}
+#audio-deck canvas { display: block; width: 100%; height: 100%; touch-action: none; user-select: none; }
+/* the real text field behind the search line; the canvas draws what it holds */
+#audio-deck .ad-field { position: absolute; z-index: 1; left: 0; top: 0; width: 1px; height: 1px; margin: 0; padding: 0; border: 0; outline: 0; opacity: 0; font-size: 24px; pointer-events: none; }
+/* scanlines and a soft vignette over the characters */
+#audio-deck::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: repeating-linear-gradient(0deg, rgba(0,0,0,0.2) 0 1px, transparent 1px 4px),
+    radial-gradient(ellipse at 50% 45%, transparent 62%, rgba(0,0,0,0.45) 100%);
+}

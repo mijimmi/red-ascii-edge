@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>tr('App Dock')</title>
+  <link rel="icon" type="image/svg+xml" href="resources/icon.svg" />
+  <link rel="stylesheet" href="styles/widget.css" />
+  <meta name="x-icue-property" content="iconStyle" data-label="tr('Icon style')" data-type="combobox" data-default="'ascii'" data-values="[{'key':'ascii','value':tr('Red ASCII')},{'key':'red','value':tr('Red Mono')},{'key':'color','value':tr('Original')}]" />
+  <meta name="x-icue-property" content="showSubtitles" data-label="tr('Show window subtitles')" data-type="switch" data-default="true" />
+  <meta name="x-icue-property" content="movingBackground" data-label="tr('Moving background')" data-type="switch" data-default="true" />
+  <meta name="x-icue-property" content="confirmClose" data-label="tr('Confirm before closing')" data-type="switch" data-default="true" />
+  <script type="application/json" id="x-icue-groups">
+  [
+    { "title": "tr('Display')", "properties": ["iconStyle", "showSubtitles", "movingBackground"] },
+    { "title": "tr('Behavior')", "properties": ["confirmClose"] }
+  ]
+  </script>
+</head>
+<body>
+  <div id="root">
+    <canvas id="field" aria-hidden="true"></canvas>
+    <div id="scanlines" aria-hidden="true"></div>
+    <main id="app"></main>
+    <div id="over"></div>
+  </div>
+  <script src="scripts/picture.js"></script>
+  <script src="scripts/field.js"></script>
+  <script src="scripts/widget.js"></script>
+</body>
+</html>

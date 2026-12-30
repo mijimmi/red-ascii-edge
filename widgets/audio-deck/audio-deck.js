@@ -780,8 +780,9 @@
     }
 
     // ---- Spotify library ----
-    const lib = { section: "playlists", open: null, q: "", find: "", phys: false, want: false, direct: 0, n: 0, rev: 0, pages: {}, note: null, vel: 0, timer: 0 };
+    const lib = { section: "playlists", searchTab: "all", open: null, q: "", find: "", phys: false, want: false, direct: 0, n: 0, rev: 0, pages: {}, note: null, vel: 0, timer: 0 };
     const SECTIONS = [["search", "SEARCH"], ["playlists", "PLAYLISTS"], ["liked", "LIKED"], ["recent", "RECENT"], ["albums", "ALBUMS"]];
+    const SEARCH_TABS = [["all", "ALL"], ["songs", "SONGS"], ["playlists", "PLAYLISTS"], ["albums", "ALBUMS"], ["artists", "ARTISTS"]];
     const say = (text, bad) => { lib.note = { text, bad, until: performance.now() + (bad ? 4500 : 2200) }; };
 
     // Playlist cover cache: pre-rendered 84x84 Red-Black ASCII duotone tiles matching AudioDeck's exact --ad-* palette.
@@ -890,7 +891,7 @@
       const body = { uri: item.uri };
       if (item.kind === "track") {
         if (lib.open) body.context = lib.open.uri; // carry on through the playlist or album
-        else { const songs = P.items.filter(i => i.kind === "track"); body.list = songs.slice(songs.indexOf(item)).slice(0, 100).map(i => i.uri); }
+        else if (!P.groups) { const songs = P.items.filter(i => i.kind === "track"); body.list = songs.slice(songs.indexOf(item)).slice(0, 100).map(i => i.uri); }
       }
       say("STARTING " + item.title); ask("/play", body, "PLAYING " + item.title);
     }
@@ -968,6 +969,18 @@
         put(x + w - hint.length, y, hint, live ? HOT : SUB, ROW_BG); fieldAt = [x, y - 0.8, w, 2.6];
         hits.push({ x, y: y - 0.8, w, h: 2.6, id: "field", tap: () => setTyping(true) });
         put(x, y + 1, "-".repeat(w), DIM); y += 2;
+        // Category filter bar for Search: jump directly to ALL, SONGS, PLAYLISTS, ALBUMS, or ARTISTS.
+        let fx = x;
+        for (const [tid, tlbl] of SEARCH_TABS) {
+          const cnt = P.groups && tid !== "all" && P.groups[tid] ? P.groups[tid].length : null;
+          const text = cnt !== null && w >= 44 ? tlbl + ":" + cnt : tlbl;
+          if (fx > x && fx + text.length + 2 > x + w) { fx = x; y++; }
+          const on = lib.searchTab === tid, down = isDown("stab" + tid);
+          put(fx, y, on ? "[" + text + "]" : " " + text + " ", on || down ? BG : SUB, on || down ? RED : BTN_BG);
+          hits.push({ x: fx - 0.5, y: y - 0.4, w: text.length + 2.5, h: 1.9, id: "stab" + tid, tap: () => { lib.searchTab = tid; P.scroll = 0; lib.vel = 0; } });
+          fx += text.length + 3;
+        }
+        y += 2;
       }
       drawList(P, x, y, w, end - y, now, blank);
       note(x, end, w);
@@ -984,13 +997,23 @@
         if (P.status === "error" && h >= 5) button(x, y + 3, "[ TRY AGAIN ]", "retry", () => load(P)); return;
       }
       // Lay the list out as lines: headings, songs one per line, everything else two across when there is room.
-      const showCovers = lib.section === "playlists" && !lib.open && !P.groups;
+      const showCovers = !lib.open && (lib.section === "playlists" || (lib.section === "search" && !!P.groups));
       const lines = [], two = showCovers ? w >= 74 : w >= 70; let total = 0;
       const rowTall = showCovers ? 4 : 3;
       const add = (o, tall) => { lines.push({ ...o, at: total, tall }); total += tall; };
       const addItems = items => { for (let i = 0; i < items.length; i++) if (two && items[i].kind !== "track" && items[i + 1]) add({ items: [items[i], items[++i]], n: i }, rowTall); else add({ items: [items[i]], n: i + 1 }, rowTall); };
-      if (P.groups) for (const [k, label] of [["songs", "SONGS"], ["artists", "ARTISTS"], ["playlists", "PLAYLISTS"], ["albums", "ALBUMS"]]) { if (P.groups[k].length) { add({ head: label }, 2); addItems(P.groups[k]); } }
-      else addItems(P.items);
+      if (P.groups) {
+        const order = [["songs", "SONGS"], ["playlists", "PLAYLISTS"], ["albums", "ALBUMS"], ["artists", "ARTISTS"]];
+        const chosen = lib.searchTab === "all" ? order : order.filter(([k]) => k === lib.searchTab);
+        for (const [k, label] of chosen) {
+          const arr = P.groups[k] || [];
+          if (arr.length) {
+            if (lib.searchTab === "all") add({ head: label + " (" + arr.length + ")" }, 2);
+            addItems(lib.searchTab === "all" ? arr.slice(0, 4) : arr);
+          }
+        }
+        if (!lines.length) { put(x, y, fit("Nothing found in " + lib.searchTab.toUpperCase() + ".", w), HOT); return; }
+      } else addItems(P.items);
       const off = scroller(P, total, x, y, w, h), iw = w - 2;
       if (P.more && !P.busy && P.scroll > total - 2 * h) load(P, true);
       clipTop = y; clipEnd = y + h;
@@ -1005,11 +1028,13 @@
       clipTop = 0; clipEnd = Infinity;
     }
     function drawPlaylistItem(P, it, n, x, y, w, top, end, now) {
-      const id = "item" + n + it.uri, act = "act" + n + it.uri, hot = isDown(id), down = isDown(act);
+      const song = it.kind === "track", id = "item" + n + it.uri, act = "act" + n + it.uri;
+      const on = song && !!media && media.title.toLowerCase() === it.title.toLowerCase() && it.sub.toLowerCase().startsWith((media.artist || "?").split(/[,;]/)[0].toLowerCase());
+      const hot = isDown(id) || on, down = isDown(act);
       const covW = 6, covH = 3, actW = 5, tx = x + covW + 1, tw = Math.max(4, w - covW - actW - 2);
       const rbg = hot ? RED : n % 2 === 1 ? ROW_BG : "";
       const subBg = hot ? BTN_BG : rbg;
-      // Right-hand text rows (3 rows tall to match the 84x84 square playlist cover).
+      // Right-hand text rows (3 rows tall to match the 84x84 square cover).
       if (rbg) {
         put(tx - 1, y, " ".repeat(w - covW), HOT, rbg);
         put(tx - 1, y + 1, " ".repeat(w - covW), SUB, subBg);
@@ -1017,12 +1042,13 @@
       }
       put(tx, y, fit(it.title, tw), hot ? BG : HOT, rbg);
       put(tx, y + 1, fit(it.sub, tw), hot ? HOT : SUB, subBg);
-      const meta = String(n).padStart(2, "0") + (it.open ? "  OPEN" : "  PLAY");
+      const kindTag = song ? (on ? "PLAYING" : "SONG") : it.kind === "album" ? "ALBUM" : it.kind === "artist" ? "ARTIST" : (it.open ? "OPEN" : "PLAY");
+      const meta = (on ? ">>" : String(n).padStart(2, "0")) + "  " + kindTag;
       put(tx, y + 2, fit(meta, tw), hot ? SUB : DIM, subBg);
       const actX = x + w - actW;
-      put(actX, y, "[ > ]", down ? BG : HOT, down ? HOT : BTN_BG);
+      put(actX, y, song ? "[ + ]" : "[ > ]", down ? BG : HOT, down ? HOT : BTN_BG);
 
-      // Draw the 84x84 Red-ASCII playlist cover tile clipped cleanly inside the list viewport.
+      // Draw the 84x84 Red-ASCII cover tile clipped cleanly inside the list viewport.
       const v0 = Math.max(top, y), v1 = Math.min(end, y + covH);
       if (v1 > v0) {
         reserve(x, v0, covW, v1 - v0);
@@ -1052,7 +1078,7 @@
       const a = Math.max(top, y - 0.25), b = Math.min(end, y + covH + 0.25); if (b <= a) return;
       const splitX = actX - 0.5;
       hits.push({ x: x - 0.35, y: a, w: splitX - (x - 0.35), h: b - a, id, list: P, tap: () => { setTyping(false); if (it.open) { lib.open = it; lib.vel = 0; } else play(it, P); } });
-      hits.push({ x: splitX, y: a, w: actW + 0.85, h: b - a, id: act, list: P, tap: () => play(it, P) });
+      hits.push({ x: splitX, y: a, w: actW + 0.85, h: b - a, id: act, list: P, tap: () => song ? ask("/queue", { uri: it.uri }, "QUEUED " + it.title) : play(it, P) });
     }
     function drawItem(P, it, n, x, y, w, top, end) {
       const song = it.kind === "track", id = "item" + n + it.uri, act = "act" + n + it.uri, on = song && !!media && media.title.toLowerCase() === it.title.toLowerCase() && it.sub.toLowerCase().startsWith((media.artist || "?").split(/[,;]/)[0].toLowerCase());

@@ -134,17 +134,8 @@ fn row(kind: &str, o: &Value, sub: String, open: bool) -> Value {
     let name = s(o, "/name");
     json!({ "kind": kind, "uri": s(o, "/uri"), "title": if name.is_empty() { format!("Untitled {kind}") } else { name.into() }, "sub": sub, "open": open })
 }
-fn names(o: &Value) -> String { l(o, "/artists").map(|a| s(a, "/name")).collect::<Vec<_>>().join(", ") }
-fn track(t: &Value) -> Value { row("track", t, names(t), false) }
-fn album(a: &Value) -> Value { row("album", a, names(a), true) }
-fn me() -> Res<String> {
-    if let Some(u) = login(|l| l.user.clone()) { return Ok(u); }
-    let u = s(&call("GET", "/me", None)?, "/id").to_string();
-    login(|l| l.user = Some(u.clone()));
-    Ok(u)
-}
-fn pick_image(o: &Value) -> &str {
-    let imgs: Vec<&Value> = l(o, "/images").filter(|i| !s(i, "/url").is_empty()).collect();
+fn pick_image_at<'a>(o: &'a Value, path: &str) -> &'a str {
+    let imgs: Vec<&Value> = l(o, path).filter(|i| !s(i, "/url").is_empty()).collect();
     if imgs.is_empty() { return ""; }
     // Prefer a compact thumbnail (~160-320px) so transfers stay tiny while remaining sharp at 84x84.
     let best = imgs.iter().copied()
@@ -154,14 +145,26 @@ fn pick_image(o: &Value) -> &str {
         .or_else(|| imgs.first().copied());
     best.map_or("", |i| s(i, "/url"))
 }
+fn pick_image(o: &Value) -> &str { pick_image_at(o, "/images") }
+fn with_img(mut v: Value, img: &str) -> Value {
+    if !img.is_empty() { v["img"] = Value::String(img.into()); }
+    v
+}
+fn names(o: &Value) -> String { l(o, "/artists").map(|a| s(a, "/name")).collect::<Vec<_>>().join(", ") }
+fn track(t: &Value) -> Value { with_img(row("track", t, names(t), false), pick_image_at(t, "/album/images")) }
+fn album(a: &Value) -> Value { with_img(row("album", a, names(a), true), pick_image(a)) }
+fn artist(a: &Value) -> Value { with_img(row("artist", a, "Artist".into(), false), pick_image(a)) }
+fn me() -> Res<String> {
+    if let Some(u) = login(|l| l.user.clone()) { return Ok(u); }
+    let u = s(&call("GET", "/me", None)?, "/id").to_string();
+    login(|l| l.user = Some(u.clone()));
+    Ok(u)
+}
 fn playlist(p: &Value, me: &str) -> Value {
     let total = p.pointer("/items/total").or(p.pointer("/tracks/total")).filter(|t| !t.is_null()); // renamed in February 2026
     // Spotify only hands over the songs of playlists you own or edit; the rest can still be played.
     let mine = s(p, "/owner/id") == me || p["collaborative"] == true;
-    let mut v = row("playlist", p, format!("{}{}", s(p, "/owner/display_name"), total.map_or(String::new(), |t| format!("  {t} songs"))), mine);
-    let img = pick_image(p);
-    if !img.is_empty() { v["img"] = Value::String(img.into()); }
-    v
+    with_img(row("playlist", p, format!("{}{}", s(p, "/owner/display_name"), total.map_or(String::new(), |t| format!("  {t} songs"))), mine), pick_image(p))
 }
 
 fn spotify_cdn_url(url: &str) -> bool {
@@ -229,9 +232,27 @@ fn look(view: &str, link: &str, query: &str, offset: u32) -> Res<Option<(Value, 
             if q.is_empty() { return Ok(Some((page(vec![], false), 0))); }
             let r = get(format!("/search?limit=10&type=track,playlist,album,artist&q={}", encode(&q)))?;
             let me = if l(&r, "/playlists/items").next().is_some() { me()? } else { String::new() };
+            // Also surface matching personal playlists from the user's library at the top of Search -> Playlists.
+            let ql = q.to_lowercase();
+            let mut pls: Vec<Value> = Vec::new();
+            let mut seen_pl = std::collections::HashSet::new();
+            if let Ok(mine_raw) = get("/me/playlists?limit=50&offset=0".into()) {
+                let uid = if me.is_empty() { self::me().unwrap_or_default() } else { me.clone() };
+                for p in l(&mine_raw, "/items") {
+                    let title = s(p, "/name").to_lowercase();
+                    if title.contains(&ql) {
+                        let item = playlist(p, &uid);
+                        if seen_pl.insert(item["uri"].as_str().unwrap_or("").to_string()) { pls.push(item); }
+                    }
+                }
+            }
+            for p in l(&r, "/playlists/items") {
+                let item = playlist(p, &me);
+                if seen_pl.insert(item["uri"].as_str().unwrap_or("").to_string()) { pls.push(item); }
+            }
             (json!({ "status": "ready", "more": false, "groups": {
-                "songs": l(&r, "/tracks/items").map(track).collect::<Vec<_>>(), "playlists": l(&r, "/playlists/items").map(|p| playlist(p, &me)).collect::<Vec<_>>(),
-                "albums": l(&r, "/albums/items").map(album).collect::<Vec<_>>(), "artists": l(&r, "/artists/items").map(|a| row("artist", a, "Artist".into(), false)).collect::<Vec<_>>() } }), 600)
+                "songs": l(&r, "/tracks/items").map(track).collect::<Vec<_>>(), "playlists": pls,
+                "albums": l(&r, "/albums/items").map(album).collect::<Vec<_>>(), "artists": l(&r, "/artists/items").map(artist).collect::<Vec<_>>() } }), 600)
         }
         _ => return Ok(None),
     }))

@@ -32,10 +32,10 @@ All screenshots use made-up data.
 ### Audio Deck
 
 ![Audio Deck with album art, a visualizer and the volume mixer](docs/audio-deck.png)
-![Audio Deck with the Spotify playlists and their covers](docs/audio-deck-library.png)
+![Audio Deck searching Spotify, with covers next to the results](docs/audio-deck-library.png)
 
 - A slider and mute button for every app that makes sound, and an output switcher
-- Your Spotify library and search, with playlist covers in red ASCII
+- Your Spotify library and search, with covers in red ASCII and a button to queue songs
 - Timed lyrics in nine styles, including burn, karaoke, terminal and matrix
 - Six visualizers, and album art redrawn in ASCII
 
@@ -236,7 +236,7 @@ Nothing is collected.
 
 | Widget | What it contacts |
 | --- | --- |
-| Audio Deck | [LRCLIB](https://lrclib.net) for lyrics, Spotify for your library and playlist covers |
+| Audio Deck | [LRCLIB](https://lrclib.net) for lyrics, Spotify for your library and covers |
 | Weather & Clock | [Open-Meteo](https://open-meteo.com) for the forecast, [GeoJS](https://www.geojs.io) for your rough location if you leave the city blank |
 | AI Chat, Discord Helper | Only the services they are for |
 | Mail Brief | Its automation gives your recent mail to Gemini through Antigravity, which keeps each run in its history. The brief is a plain text file in `%USERPROFILE%\icue-mail-brief` |

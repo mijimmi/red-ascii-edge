@@ -185,6 +185,11 @@ impl HttpServer {
             }
         }
 
+        if !may_call(&headers, self.port) {
+            let _ = write_resp(&mut stream, 403, "text/plain", b"Forbidden", "no-store");
+            return;
+        }
+
         if method == "OPTIONS" {
             let resp = "HTTP/1.1 204 No Content\r\n\
                 Access-Control-Allow-Origin: *\r\n\
@@ -528,6 +533,23 @@ impl HttpServer {
     }
 }
 
+/// Any web page can send requests to this PC, so only three kinds of caller get in: the iCUE widget, the
+/// helper's own page, and programs that aren't browsers. A website's origin always starts with http. In a
+/// sandboxed frame it can say "null" instead, but it can't fake iCUE's browser name.
+fn may_call(headers: &HashMap<String, String>, port: u16) -> bool {
+    let get = |name: &str| headers.get(name).map_or("", String::as_str);
+    let origin = get("origin");
+    if origin == format!("http://127.0.0.1:{port}") || origin == format!("http://localhost:{port}") {
+        return true;
+    }
+    let website = origin.get(..4).is_some_and(|o| o.eq_ignore_ascii_case("http"));
+    if !website && get("user-agent").contains("QtWebEngine") {
+        return true;
+    }
+    // Pictures, links and frames on other sites come without an origin, but browsers mark where they are from.
+    origin.is_empty() && matches!(get("sec-fetch-site"), "" | "none" | "same-origin")
+}
+
 fn write_resp(
     stream: &mut TcpStream,
     status: u16,
@@ -603,4 +625,35 @@ fn percent_decode(s: &str) -> String {
         i += 1;
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn websites_are_refused() {
+        const ICUE: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) QtWebEngine/6.8 Chrome/122.0 Safari/537.36";
+        const CHROME: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0 Safari/537.36";
+        let may = |origin: &str, agent: &str, site: &str| {
+            let all = [("origin", origin), ("user-agent", agent), ("sec-fetch-site", site)];
+            let sent = all.iter().filter(|h| !h.1.is_empty());
+            may_call(&sent.map(|(k, v)| (k.to_string(), v.to_string())).collect(), 47865)
+        };
+        assert!(may("null", ICUE, "cross-site")); // the widget
+        assert!(may("file://", ICUE, "cross-site"));
+        assert!(may("", ICUE, "cross-site")); // its pictures
+        assert!(may("http://127.0.0.1:47865", CHROME, "same-origin")); // the helper's own page
+        assert!(may("", CHROME, "none")); // its address typed in
+        assert!(may("", CHROME, "same-origin"));
+        assert!(may("", "", "")); // a program
+
+        assert!(!may("https://example.com", CHROME, "cross-site"));
+        assert!(!may("https://example.com", ICUE, "cross-site"));
+        assert!(!may("null", CHROME, "cross-site")); // a sandboxed frame
+        assert!(!may("null", "", ""));
+        assert!(!may("", CHROME, "cross-site")); // a picture, link or frame
+        assert!(!may("", CHROME, "same-site"));
+        assert!(!may("http://127.0.0.1:3000", CHROME, "same-site"));
+    }
 }

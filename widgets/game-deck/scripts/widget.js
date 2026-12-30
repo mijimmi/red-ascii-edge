@@ -10,7 +10,7 @@ var GameDeck = (function () {
 
 	let state = null;
 	let link = 'start';        // start | offline | on
-	let filter = 'recent';     // recent | favs | hours | az
+	let filter = 'recent';     // recent | favs | hours | other | az
 	let selectedId = null;     // appid currently featured in the Hero Stage
 	let closeConfirm = false;
 	let toast = null, toastTimer = 0;
@@ -28,6 +28,7 @@ var GameDeck = (function () {
 		starOn: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l3 6.2 6.8 1-4.9 4.8 1.2 6.8L12 18l-6.1 3.3 1.2-6.8-4.9-4.8 6.8-1z" fill="currentColor"/></svg>',
 		starOff: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.4l2.7 5.6 6.2.9-4.5 4.4 1.1 6.2-5.5-2.9-5.5 2.9 1.1-6.2-4.5-4.4 6.2-.9z" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>',
 		steam: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="15" cy="9" r="4" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="7.5" cy="16.5" r="3" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M10 14.5l3-3" stroke="currentColor" stroke-width="2.6"/></svg>',
+		folder: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v11H3z" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="miter"/></svg>',
 		sync: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 8A7 7 0 0 0 6.5 6.5M5 16a7 7 0 0 0 12.5 1.5M19 4v4h-4M5 20v-4h4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square"/></svg>',
 		dice: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.3"/><circle cx="9" cy="9" r="1.5" fill="currentColor"/><circle cx="15" cy="15" r="1.5" fill="currentColor"/><circle cx="15" cy="9" r="1.5" fill="currentColor"/><circle cx="9" cy="15" r="1.5" fill="currentColor"/></svg>',
 	};
@@ -169,15 +170,31 @@ var GameDeck = (function () {
 		return state.games.filter((g) => opts.utilities || !g.utility || g.running);
 	}
 
+	function fmtSource(src) {
+		const s = String(src || 'steam').toLowerCase();
+		if (s === 'riot') return 'RIOT';
+		if (s === 'epic') return 'EPIC';
+		if (s === 'minecraft') return 'MC';
+		if (s === 'roblox') return 'ROBLOX';
+		if (s === 'custom') return 'CUSTOM';
+		return 'STEAM';
+	}
+
 	function filteredGames() {
 		const all = visibleGames();
-		let list = filter === 'favs' ? all.filter((g) => g.favorite) : all.slice();
+		let list = filter === 'favs'
+			? all.filter((g) => g.favorite)
+			: filter === 'other'
+				? all.filter((g) => (g.source || 'steam') !== 'steam')
+				: all.slice();
 		if (filter === 'hours') {
 			list.sort((a, b) => (b.running - a.running) || (b.playtime_mins - a.playtime_mins) || a.name.localeCompare(b.name));
 		} else if (filter === 'az') {
 			list.sort((a, b) => a.name.localeCompare(b.name));
 		} else {
-			list.sort((a, b) => (b.running - a.running) || (b.last_played - a.last_played) || (b.playtime_mins - a.playtime_mins) || a.name.localeCompare(b.name));
+			// In RECENT, show running first, then recently played, then newly added non-Steam games before unplayed Steam games
+			const rank = (g) => (g.running ? 3 : g.last_played ? 2 : (g.source && g.source !== 'steam') ? 1 : 0);
+			list.sort((a, b) => (rank(b) - rank(a)) || (b.last_played - a.last_played) || (b.playtime_mins - a.playtime_mins) || a.name.localeCompare(b.name));
 		}
 		return list;
 	}
@@ -213,19 +230,20 @@ var GameDeck = (function () {
 		return null;
 	}
 
+	const ART_V = '?v=2';
 	const heroUrl = (g) => {
-		if (g.has_hero) return HELPER + '/art/' + g.appid + '/hero';
-		if (g.has_header) return HELPER + '/art/' + g.appid + '/header';
-		if (g.has_capsule) return HELPER + '/art/' + g.appid + '/capsule';
+		if (g.has_hero) return HELPER + '/art/' + g.appid + '/hero' + ART_V;
+		if (g.has_header) return HELPER + '/art/' + g.appid + '/header' + ART_V;
+		if (g.has_capsule) return HELPER + '/art/' + g.appid + '/capsule' + ART_V;
 		return '';
 	};
 	const cartUrl = (g) => {
-		if (g.has_capsule) return HELPER + '/art/' + g.appid + '/capsule';
-		if (g.has_header) return HELPER + '/art/' + g.appid + '/header';
-		if (g.has_hero) return HELPER + '/art/' + g.appid + '/hero';
+		if (g.has_capsule) return HELPER + '/art/' + g.appid + '/capsule' + ART_V;
+		if (g.has_header) return HELPER + '/art/' + g.appid + '/header' + ART_V;
+		if (g.has_hero) return HELPER + '/art/' + g.appid + '/hero' + ART_V;
 		return '';
 	};
-	const logoUrl = (g) => g.has_logo ? HELPER + '/art/' + g.appid + '/logo' : '';
+	const logoUrl = (g) => g.has_logo ? HELPER + '/art/' + g.appid + '/logo' + ART_V : '';
 
 	const mood = () => {
 		if (link !== 'on' || !state || !state.steam_found) return 'bad';
@@ -275,11 +293,15 @@ var GameDeck = (function () {
 
 		const hSrc = heroUrl(featured);
 		const lSrc = logoUrl(featured);
+		const srcTag = fmtSource(featured.source);
+		const isSteam = (featured.source || 'steam') === 'steam';
 		const topLeftPill = viewingRunning
 			? (run.minimized ? '<span class="pill min">MINIMIZED</span>' : '<span class="pill live"><span class="pill-dot"></span>NOW PLAYING</span>')
 			: viewingLaunching
 				? '<span class="pill live"><span class="pill-dot"></span>LAUNCHING</span>'
-				: '<span class="pill">APP // ' + featured.appid + '</span>';
+				: isSteam
+					? '<span class="pill">STEAM // ' + featured.appid + '</span>'
+					: '<span class="pill src-pill">' + srcTag + ' // READY</span>';
 		const topRight = viewingRunning || viewingLaunching
 			? eqBars()
 			: '<span class="pill">' + fmtHours(featured.playtime_mins) + '</span>';
@@ -320,7 +342,7 @@ var GameDeck = (function () {
 			: '<div class="triggers">'
 				+ '<button class="go main" data-do="launch" data-id="' + featured.appid + '">' + ICO.play + (viewingLaunching ? 'STARTING...' : 'LAUNCH') + '</button>'
 				+ '<button class="go ghost' + (featured.favorite ? ' on' : '') + '" data-do="fav" data-id="' + featured.appid + '" aria-label="Pin favorite">' + (featured.favorite ? ICO.starOn : ICO.starOff) + '</button>'
-				+ '<button class="go ghost" data-do="steam" data-id="' + featured.appid + '" aria-label="Open in Steam">' + ICO.steam + '</button>'
+				+ '<button class="go ghost" data-do="steam" data-id="' + featured.appid + '" aria-label="' + (isSteam ? 'Open in Steam' : 'Open game folder') + '">' + (isSteam ? ICO.steam : ICO.folder) + '</button>'
 				+ '</div>';
 
 		return '<section class="panel stage-pane' + (viewingRunning ? ' live-mode hot' : '') + '">'
@@ -335,14 +357,17 @@ var GameDeck = (function () {
 		const num = (idx + 1 < 10 ? '0' : '') + (idx + 1);
 		const isRun = !!g.running;
 		const src = cartUrl(g);
-		const topTag = isRun ? '● LIVE' : isSel ? 'LOADED' : '::::';
+		const srcTag = fmtSource(g.source);
+		const isSteam = (g.source || 'steam') === 'steam';
+		const topTag = isRun ? '● LIVE' : isSel ? 'LOADED' : isSteam ? '::::' : srcTag;
+		const rightStat = g.size_bytes ? fmtSize(g.size_bytes) : srcTag;
 
 		return '<article class="cart' + (isRun ? ' hot' : '') + (isSel ? ' sel' : '') + '" data-cart="' + g.appid + '">'
 			+ '<div class="cart-top"><span>' + num + '</span><span class="cart-grip">' + topTag + '</span></div>'
 			+ '<div class="cart-cover">'
 			+ '<canvas data-kind="cart" data-art="' + esc(src) + '" data-title="' + esc(g.name) + '"></canvas>'
 			+ '<div class="cart-info"><span class="cart-name">' + esc(g.name) + '</span>'
-			+ '<span class="cart-hrs"><span>' + fmtHours(g.playtime_mins) + '</span><span>' + fmtSize(g.size_bytes) + '</span></span></div>'
+			+ '<span class="cart-hrs"><span>' + fmtHours(g.playtime_mins) + '</span><span>' + rightStat + '</span></span></div>'
 			+ '</div>'
 			+ '<button class="cart-hit" data-do="' + (isSel && !isRun ? 'launch' : 'select') + '" data-id="' + g.appid + '" aria-label="' + esc(g.name) + '"></button>'
 			+ (isSel && !isRun ? '<button class="cart-play" data-do="launch" data-id="' + g.appid + '">' + ICO.play + 'PLAY</button>' : '')
@@ -354,9 +379,11 @@ var GameDeck = (function () {
 	function renderShelf(list, featured) {
 		const all = visibleGames();
 		const favN = all.filter((g) => g.favorite).length;
+		const otherN = all.filter((g) => (g.source || 'steam') !== 'steam').length;
 		const filters = [
 			['recent', 'RECENT'],
 			['favs', favN ? '★ ' + favN : '★ FAVS'],
+			...(otherN ? [['other', 'NON-STEAM']] : []),
 			['hours', 'TOP HRS'],
 			['az', 'A-Z'],
 		];
@@ -532,7 +559,7 @@ var GameDeck = (function () {
 			if (out.ok) say('Opening Big Picture...');
 		} else if (what === 'rescan') {
 			const out = await act({ type: 'rescan' });
-			if (out.ok) say('Steam library rescanned.');
+			if (out.ok) say('Game library rescanned.');
 		}
 		render();
 	}

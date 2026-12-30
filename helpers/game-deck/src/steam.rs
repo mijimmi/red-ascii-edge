@@ -37,6 +37,7 @@ const DEFAULT_UTILITIES: &[u32] = &[
 pub struct SteamGame {
     pub appid: u32,
     pub name: String,
+    pub source: String,
     pub install_dir: String,
     pub install_path: String,
     pub size_bytes: u64,
@@ -443,6 +444,7 @@ pub fn scan_steam_library() -> SteamLibrary {
                 SteamGame {
                     appid,
                     name,
+                    source: "steam".to_string(),
                     install_dir,
                     install_path: install_path_buf.to_string_lossy().to_string(),
                     size_bytes,

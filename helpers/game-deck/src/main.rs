@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 
+mod external;
 mod monitor;
 mod server;
 mod steam;
@@ -93,7 +94,7 @@ fn main() {
         let mon_poll = Arc::clone(&monitor);
         let poll_handle = thread::spawn(move || {
             while !stop_poll.load(Ordering::Relaxed) {
-                thread::sleep(Duration::from_millis(1200));
+                thread::sleep(Duration::from_millis(2500));
                 if stop_poll.load(Ordering::Relaxed) {
                     break;
                 }

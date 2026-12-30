@@ -16,7 +16,7 @@ Small Rust helpers do the work on your PC, and a separate fix stops the touch sc
 | | Widget | What it does | Needs |
 | --- | --- | --- | --- |
 | `01` | [**Audio Deck**](#audio-deck) | Player, a volume slider for every app, Spotify library and lyrics | `AudioDeckHelper.exe` |
-| `02` | [**Game Deck**](#game-deck) | Your Steam library as cartridges, with controls for the running game | `game-deck-helper.exe` |
+| `02` | [**Game Deck**](#game-deck) | Your games as cartridges, with controls for the one that is running | `game-deck-helper.exe` |
 | `03` | [**App Dock**](#app-dock) | Switch, launch and snap windows, search apps, sleep or shut down | `app-dock-helper.exe` |
 | `04` | [**Art Mode**](#art-mode) | Brush dial and shortcut keys for Clip Studio Paint and Moko Paint | `app-dock-helper.exe` |
 | `05` | [**Wootility 80HE**](#wootility-80he) | Profiles, actuation and lighting for the Wooting 80HE | `app-dock-helper.exe` |
@@ -44,6 +44,8 @@ All screenshots use made-up data.
 ![Game Deck showing a running game and a shelf of game covers](docs/game-deck.png)
 
 - Launch installed Steam games, sorted by recent, hours, name or favorites
+- Finds VALORANT, League of Legends, Minecraft, Roblox and Epic games too. Add any other game to
+  `%USERPROFILE%\icue-game-deck\data\custom_games.json`
 - A session clock while you play, with buttons to focus, minimize or close the game
 - Cover art in red ASCII, red mono or its original colors
 - **RAND** picks something when you can't
@@ -211,13 +213,14 @@ text in `%USERPROFILE%\.discord-helper`, so don't share that folder.
 ## ▓▒░ How it works
 
 iCUE widgets are web pages, so on their own they can't change an app's volume or bring a window to the front. Each widget
-that needs more talks to a small Rust program that listens on `127.0.0.1` only.
+that needs more talks to a small Rust program that listens on `127.0.0.1` only. The helpers refuse requests from websites
+open in your browser: they check where a request comes from, or ask for a private key.
 
 ```text
   XENEON EDGE                        YOUR PC
  +------------------+               +---------------------+
  |  Audio Deck      | <-----------> |  AudioDeckHelper    | ---> volume, media, Spotify
- |  Game Deck       | <-----------> |  game-deck-helper   | ---> Steam
+ |  Game Deck       | <-----------> |  game-deck-helper   | ---> Steam and other games
  |  App Dock        | <--+          |                     |
  |  Art Mode        | <--+--------> |  app-dock-helper    | ---> windows, shortcuts, USB
  |  Wootility 80HE  | <--+          |                     |
@@ -240,7 +243,7 @@ Nothing is collected.
 | Weather & Clock | [Open-Meteo](https://open-meteo.com) for the forecast, [GeoJS](https://www.geojs.io) for your rough location if you leave the city blank |
 | AI Chat, Discord Helper | Only the services they are for |
 | Mail Brief | Its automation gives your recent mail to Gemini through Antigravity, which keeps each run in its history. The brief is a plain text file in `%USERPROFILE%\icue-mail-brief` |
-| Game Deck, App Dock, Art Mode, Wootility 80HE | Nothing. Game Deck reads Steam's own files on your PC |
+| Game Deck, App Dock, Art Mode, Wootility 80HE | Nothing. Game Deck reads the files that Steam and the other launchers keep on your PC |
 
 ## ▓▒░ Where things are
 

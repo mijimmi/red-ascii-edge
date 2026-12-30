@@ -782,7 +782,7 @@
     // ---- Spotify library ----
     const lib = { section: "playlists", searchTab: "all", open: null, q: "", find: "", phys: false, want: false, direct: 0, n: 0, rev: 0, pages: {}, note: null, vel: 0, timer: 0 };
     const SECTIONS = [["search", "SEARCH"], ["playlists", "PLAYLISTS"], ["liked", "LIKED"], ["recent", "RECENT"], ["albums", "ALBUMS"]];
-    const SEARCH_TABS = [["all", "ALL"], ["songs", "SONGS"], ["playlists", "PLAYLISTS"], ["albums", "ALBUMS"], ["artists", "ARTISTS"]];
+    const SEARCH_TABS = [["all", "ALL"], ["songs", "SONGS"], ["playlists", "LISTS"], ["albums", "ALBUMS"], ["artists", "ARTISTS"]];
     const say = (text, bad) => { lib.note = { text, bad, until: performance.now() + (bad ? 4500 : 2200) }; };
 
     // Playlist cover cache: pre-rendered 84x84 Red-Black ASCII duotone tiles matching AudioDeck's exact --ad-* palette.
@@ -969,16 +969,16 @@
         put(x + w - hint.length, y, hint, live ? HOT : SUB, ROW_BG); fieldAt = [x, y - 0.8, w, 2.6];
         hits.push({ x, y: y - 0.8, w, h: 2.6, id: "field", tap: () => setTyping(true) });
         put(x, y + 1, "-".repeat(w), DIM); y += 2;
-        // Category filter bar for Search: jump directly to ALL, SONGS, PLAYLISTS, ALBUMS, or ARTISTS.
+        // Category filter bar for Search: jump directly to ALL, SONGS, LISTS (playlists), ALBUMS, or ARTISTS.
         let fx = x;
         for (const [tid, tlbl] of SEARCH_TABS) {
           const cnt = P.groups && tid !== "all" && P.groups[tid] ? P.groups[tid].length : null;
-          const text = cnt !== null && w >= 44 ? tlbl + ":" + cnt : tlbl;
+          const text = cnt !== null && w >= 62 ? tlbl + ":" + cnt : tlbl;
           if (fx > x && fx + text.length + 2 > x + w) { fx = x; y++; }
           const on = lib.searchTab === tid, down = isDown("stab" + tid);
           put(fx, y, on ? "[" + text + "]" : " " + text + " ", on || down ? BG : SUB, on || down ? RED : BTN_BG);
           hits.push({ x: fx - 0.5, y: y - 0.4, w: text.length + 2.5, h: 1.9, id: "stab" + tid, tap: () => { lib.searchTab = tid; P.scroll = 0; lib.vel = 0; } });
-          fx += text.length + 3;
+          fx += text.length + 2;
         }
         y += 2;
       }

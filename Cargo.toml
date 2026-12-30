@@ -9,7 +9,7 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
-# The dock's helper outlives a request that goes wrong, so it unwinds instead of aborting.
+# The dock's and Game Deck's helpers outlive a request that goes wrong, so they unwind instead of aborting.
 [profile.release-unwind]
 inherits = "release"
 panic = "unwind"

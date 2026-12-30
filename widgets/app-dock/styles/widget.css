@@ -91,6 +91,7 @@ h1::after, h2::after { content: "\2593\2592\2591"; color: #b8332b; font-weight: 
 /* Main stage & header */
 .pane {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: var(--head-h) minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
@@ -114,9 +115,8 @@ h1::after, h2::after { content: "\2593\2592\2591"; color: #b8332b; font-weight: 
 /* Segmented tabs & header utility button */
 .seg {
   display: flex;
+  gap: 10px;
   height: 54px;
-  border: 1px solid var(--edge);
-  background: var(--panel);
   flex: none;
 }
 .seg button {
@@ -129,9 +129,10 @@ h1::after, h2::after { content: "\2593\2592\2591"; color: #b8332b; font-weight: 
   text-transform: uppercase;
   color: var(--dim);
   white-space: nowrap;
+  border: 1px solid var(--edge);
+  background: var(--panel);
 }
-.seg button + button { border-left: 1px solid var(--edge); }
-.seg button.on { background: var(--red); color: var(--ink); }
+.seg button.on { background: var(--red); border-color: var(--red); color: var(--ink); }
 
 .hbtn {
   height: 54px;
@@ -609,6 +610,39 @@ h1::after, h2::after { content: "\2593\2592\2591"; color: #b8332b; font-weight: 
   letter-spacing: 0.02em;
 }
 
+/* ---------- Power View ---------- */
+.power-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 28px;
+  padding: 28px;
+  min-height: 0;
+}
+.power-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 26px;
+  border: 1px solid var(--edge);
+  background: rgba(10, 2, 2, 0.94);
+  color: var(--read);
+  font-size: 28px;
+  font-weight: 700;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.pico { width: 250px; height: 250px; }
+.power-tile:active .pico { filter: brightness(0); }
+.plabel { display: grid; justify-items: center; gap: 4px; }
+.pcmd { font-size: 22px; font-weight: 500; color: var(--dim); text-transform: none; }
+.pcmd i { font-style: normal; color: var(--red); }
+.power-tile:active .pcmd, .power-tile:active .pcmd i { color: var(--ink); }
+.power-tile:active { background: var(--red); border-color: var(--red); color: var(--ink); }
+.hbtn.icon { padding: 0 16px; }
+.hbtn svg { width: 26px; height: 26px; }
+
 /* ---------- Responsive Xeneon Edge Slots ---------- */
 
 /* Small (840x344): sleek horizontal single-row dock, generous cards, zero clutter */
@@ -736,8 +770,28 @@ h1::after, h2::after { content: "\2593\2592\2591"; color: #b8332b; font-weight: 
   border-left: 0;
   border-top: 1px solid var(--line);
 }
+/* Recent hidden: the windows get its room */
+.wide.solo, .xwide.solo { grid-template-columns: minmax(0, 1fr); }
+.tall.solo { grid-template-rows: minmax(0, 1fr); }
+
+.medium .power-grid, .tall .power-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.medium h1::after { content: none; } /* four separate tabs need the room */
+.medium .power-tile { gap: 12px; }
+.medium .pico { width: 150px; height: 150px; }
+.medium .seg button { padding: 0 18px; }
+.tall .pico { width: 210px; height: 210px; }
+.small .seg { gap: 8px; }
+.small .power-grid { gap: 18px; padding: 16px; }
+.small .power-tile { font-size: 21px; gap: 16px; }
+.small .pico { width: 136px; height: 136px; }
+.small .pcmd { display: none; }
+.small .hbtn.icon { padding: 0 10px; }
 .tall .snap-k { display: none; }
 .tall .snap-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(140px, 1fr); }
 .narrow h1 { font-size: 26px; }
-.narrow .seg button { padding: 0 14px; font-size: 18px; }
+.narrow h1::after { content: none; }
+.narrow .head { gap: 8px; }
+.narrow .seg { gap: 6px; }
+.narrow .hbtn.icon { padding: 0 9px; }
+.narrow .seg button { padding: 0 12px; font-size: 18px; }
 .narrow .hbtn { padding: 0 14px; font-size: 18px; }

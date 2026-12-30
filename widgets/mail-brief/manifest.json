@@ -1,0 +1,16 @@
+{
+  "author": "Jimmy",
+  "id": "com.local.mailbrief",
+  "name": "Mail Brief",
+  "description": "The mail that matters from all your Gmail accounts, sorted by Gemini in Antigravity. Needs the Mail Brief helper running on this PC.",
+  "version": "1.2.0",
+  "preview_icon": "resources/icon.svg",
+  "min_app_version": "5.54",
+  "min_framework_version": "1.10.0",
+  "os": [{ "platform": "windows" }],
+  "supported_devices": [{ "type": "dashboard_lcd", "features": ["sensor-screen"] }],
+  "interactive": true,
+  "permissions": [
+    { "type": "url", "domain": "127.0.0.1", "port": 47860 }
+  ]
+}

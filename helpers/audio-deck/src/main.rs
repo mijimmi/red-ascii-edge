@@ -84,6 +84,13 @@ fn handle(q: &Req, c: &mut Conn) {
             return c.reply(200, &json, spotify::browse(&get("view"), &get("uri"), &get("q"), get("offset").parse().unwrap_or(0)).as_bytes());
         }
         ("GET", "/art") => { let (key, src) = media::art(); json!({ "key": key, "src": src }) }
+        ("GET", "/cover") => {
+            let url = field(query, "u").unwrap_or_default();
+            return match spotify::cover(&url) {
+                Some((mime, bytes)) => c.reply(200, &format!("{cors}Content-Type: {mime}\r\n"), &bytes),
+                None => c.reply(404, &cors, b""),
+            };
+        }
         ("GET", "/outputs") => json!({ "items": mixer::outputs() }),
         ("POST", "/volume" | "/media" | "/play" | "/queue" | "/connect" | "/type" | "/output") if !q.too_big => {
             let b: Value = if q.body.is_empty() { json!({}) } else { match serde_json::from_slice(&q.body) { Ok(b @ Value::Object(_)) => b, _ => return c.reply(400, &cors, b"") } };

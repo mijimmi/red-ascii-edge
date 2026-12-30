@@ -1,5 +1,5 @@
 "use strict";
-// Two pixel characters, drawn from the short maps below. No images and no timer of their own: widget.js calls
+// Three pixel characters, drawn from the short maps below. No images and no timer of their own: widget.js calls
 // tickBuddies() from the loop that already moves the background, and a character is redrawn only when its pose changes.
 //   # body   + light   o hole (eyes, mouth)
 const BUDDY = {
@@ -42,7 +42,27 @@ const BUDDY = {
       ".####.....####.",
       "####.......####",
     ],
-    eyes: 5, mouth: 7,
+    eyes: 5, mouth: 7, dot: true,
+  },
+  // Regular Claude chats: a speech bubble.
+  desk: {
+    color: "#c9a2ff", light: "#f0e4ff",
+    body: [
+      "...............",
+      "...............",
+      ".#############.",
+      "###############",
+      "###############",
+      "###############",
+      "###############",
+      "###############",
+      "###############",
+      ".#############.",
+      "...####........",
+      "...###.........",
+      "...#...........",
+    ],
+    eyes: 5, mouth: 8,
   },
 };
 const GRID = 17; // cells across and down, with a margin for hops and hovering
@@ -55,6 +75,7 @@ function buddyPose(app, state, t) {
   else { pose.y = [0, 0, 1, 1][slow % 4]; pose.dot = [0, 0, 0, 1][slow % 4]; }
   if (state === "sleep") return { ...pose, eyes: "shut", rays: 0, y: app === "agy" ? 2 : 1, dot: 1, extra: "z" + Math.floor(t / 6) % 3 };
   if (state === "work") return { ...pose, eyes: ["left", "left", "up", "right", "right", "up"][Math.floor(t / 3) % 6], rays: t % 2, dot: "orbit" + t % 6 };
+  if (state === "runright" || state === "runleft") return { ...pose, eyes: state.slice(3), rays: Math.floor(t / 2) % 2, legs: t % 2, y: app === "claude" ? 1 - t % 2 : pose.y + 1, dot: t % 2 };
   if (state === "talk") return { ...pose, mouth: ["", "small", "open", "small"][t % 4], legs: slow % 2 };
   if (state === "listen") return { ...pose, eyes: "wide", y: 1, extra: "ear" + Math.floor(t / 2) % 3 };
   if (state === "happy") return { ...pose, eyes: "smile", mouth: "open", y: [1, 0, -1, 0][t % 4], legs: t % 2, rays: t % 2 };
@@ -68,8 +89,8 @@ function drawBuddy(canvas, state, t) {
   const b = BUDDY[app], c = canvas.width / GRID, g = canvas.getContext("2d");
   const hole = "#050101", cells = new Map(), put = (x, y, color) => cells.set(x + "," + y, [x, y, color]);
   b.body.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === "#") put(x, y, b.color); }));
-  if (app === "claude") for (const [x, y] of [...b.rays[pose.rays], ...b.legs[pose.legs]]) put(x, y, b.color);
-  else {
+  if (b.rays) for (const [x, y] of [...b.rays[pose.rays], ...b.legs[pose.legs]]) put(x, y, b.color);
+  else if (b.dot) {
     // The dot above the arch: bobs on its own, or circles while working.
     const [dx, dy] = String(pose.dot).startsWith("orbit") ? [[-5, 2], [-3, 0], [0, 0], [3, 0], [5, 2], [0, 0]][pose.dot.slice(5)] : [0, pose.dot];
     for (const x of [6, 7, 8]) for (const y of [0, 1]) put(x + dx, y + dy, b.light);

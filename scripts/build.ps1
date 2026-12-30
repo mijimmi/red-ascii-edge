@@ -16,14 +16,14 @@ if ((& rustc -vV) -match '^host: x86_64-pc-windows-gnu$') {
 
 Push-Location $root
 try {
-    cargo build --release --locked --workspace --exclude app-dock-helper
+    cargo build --release --locked --workspace --exclude app-dock-helper --exclude game-deck-helper
     if ($LASTEXITCODE) { throw 'The build failed.' }
-    cargo build --profile release-unwind --locked -p app-dock-helper
+    cargo build --profile release-unwind --locked -p app-dock-helper -p game-deck-helper
     if ($LASTEXITCODE) { throw 'The build failed.' }
 } finally { Pop-Location }
 
-foreach ($exe in 'AudioDeckHelper', 'ai-chat-helper', 'discord-helper', 'edge-touch-fix') { Copy-Item "$root\target\release\$exe.exe" $dist -Force }
-Copy-Item "$root\target\release-unwind\app-dock-helper.exe" $dist -Force
+foreach ($exe in 'AudioDeckHelper', 'ai-chat-helper', 'discord-helper', 'mail-brief-helper', 'edge-touch-fix') { Copy-Item "$root\target\release\$exe.exe" $dist -Force }
+foreach ($exe in 'app-dock-helper', 'game-deck-helper') { Copy-Item "$root\target\release-unwind\$exe.exe" $dist -Force }
 
-# AI Chat is left out: its widget carries a private pairing token, so install.ps1 packs it on your PC.
-foreach ($w in 'audio-deck', 'discord-helper', 'app-dock', 'weather-clock') { & "$PSScriptRoot\pack.ps1" "$root\widgets\$w" "$dist\$w.icuewidget" }
+# AI Chat, App Dock and Mail Brief are left out: their widgets carry a private key, so install.ps1 packs them on your PC.
+foreach ($w in 'audio-deck', 'discord-helper', 'game-deck', 'art-mode', 'wootility', 'weather-clock') { & "$PSScriptRoot\pack.ps1" "$root\widgets\$w" "$dist\$w.icuewidget" }

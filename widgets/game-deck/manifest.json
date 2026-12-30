@@ -1,0 +1,16 @@
+{
+  "author": "Jimmy",
+  "id": "com.local.gamedeck",
+  "name": "Game Deck",
+  "description": "Steam game launcher and live session controller in red and black ASCII. Browse your library, launch games, see what you are playing, focus, minimize, or close running games. Needs Game Deck Helper running on this PC.",
+  "version": "1.0.0",
+  "preview_icon": "resources/icon.svg",
+  "min_app_version": "5.54",
+  "min_framework_version": "1.10.0",
+  "os": [{ "platform": "windows" }],
+  "supported_devices": [{ "type": "dashboard_lcd", "features": ["sensor-screen"] }],
+  "interactive": true,
+  "permissions": [
+    { "type": "url", "domain": "127.0.0.1", "port": 47870 }
+  ]
+}

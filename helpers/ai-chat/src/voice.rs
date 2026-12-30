@@ -110,7 +110,7 @@ pub fn speak(text: &str, app: &str) -> Value {
     if text.is_empty() { return json!({}); }
     let mut s = voice();
     s.speaking = true;
-    let job = Say::Text { claude: app == "claude", text };
+    let job = Say::Text { claude: app != "agy", text };
     let Some(job) = (match &s.mouth { Some(m) => m.send(job).err().map(|e| e.0), None => Some(job) }) else { return json!({}) };
     let (tx, rx) = channel();
     let _ = tx.send(job);

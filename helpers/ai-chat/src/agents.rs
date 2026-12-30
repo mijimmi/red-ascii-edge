@@ -67,7 +67,7 @@ impl Stop {
     }
 }
 
-pub struct Ask<'a> { pub app: &'a str, pub prompt: &'a str, pub model: &'a str, pub cwd: &'a Path, pub project: bool, pub native: Option<(String, bool)>, pub images: &'a [Attached] }
+pub struct Ask<'a> { pub app: &'a str, pub prompt: &'a str, pub model: &'a str, pub cwd: &'a Path, pub project: bool, pub native: Option<(String, bool)>, pub images: &'a [Attached], pub folders: &'a [std::path::PathBuf] }
 #[derive(Default)]
 pub struct Answer { pub id: Option<String>, pub text: Option<String>, pub stopped: bool }
 pub enum Part { Text(String), Status(&'static str) }
@@ -93,9 +93,11 @@ pub fn ask(a: &Ask, stop: &Stop, mut on: impl FnMut(Part)) -> Result<Answer, Str
     let (mut id, mut result, mut error) = (None, None::<String>, None::<String>);
     let style = if a.project { format!("{STYLE}{STYLE_PROJECT}") } else { STYLE.to_string() };
     let text = |v: &Value| v.as_str().map(String::from);
+    let folders: Vec<String> = a.folders.iter().map(|f| f.to_string_lossy().into_owned()).collect(); // files the user attached
     let (end, who) = if a.app == "claude" {
         let mut args = vec!["-p", "--model", a.model, "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--strict-mcp-config", "--setting-sources", "",
-            "--append-system-prompt", &style, "--tools", if a.project { "Read,Grep,Glob" } else { "" }];
+            "--append-system-prompt", &style, "--tools", if a.project { "Read,Grep,Glob" } else if a.folders.is_empty() { "" } else { "Read" }];
+        for f in &folders { args.extend(["--add-dir", f]); }
         if let Some((id, fork)) = &a.native {
             args.extend(["--resume", id]);
             if *fork { args.push("--fork-session"); } // reply in a copy, never inside a session another window has open
@@ -152,6 +154,7 @@ pub fn ask(a: &Ask, stop: &Stop, mut on: impl FnMut(Part)) -> Result<Answer, Str
         let full = if a.native.is_some() { user_part } else { format!("<instructions>\n{style}{extra}\n</instructions>\n\n{user_part}") };
         let mut args = vec!["-p", &full, "--model", a.model, "--settings", AGY_SETTINGS, "--sandbox", "--disable-slash-commands", "--output-format", "stream-json", "--print-timeout", "10m"];
         if !a.images.is_empty() || a.prompt.contains("[Attached image:") { args.extend(["--add-dir", &img_dir]); }
+        for f in &folders { args.extend(["--add-dir", f]); }
         if let Some((id, _)) = &a.native { args.extend(["--conversation", id]); }
         let mut step = Value::Null;
         (run(&agy(), &args, a.cwd, "", stop, |e| {

@@ -15,6 +15,14 @@ var AppDock = (function () {
   const SVG_CLOSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="square"/></svg>';
   const SVG_SCREEN = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4.5" width="12" height="9.5" fill="none" stroke="currentColor" stroke-width="2.1"/><rect x="9.5" y="10" width="12" height="9.5" fill="var(--panel)" stroke="currentColor" stroke-width="2.1"/><path d="M13 14.8h5.5m-2-2 2.2 2-2.2 2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="square"/></svg>';
 
+  const SVG_RECENT = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"/><path d="M12 7v5.4l3.4 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"/></svg>';
+  const POWER = [
+    { id: 'sleep', label: 'Sleep', ask: 'Put this PC to sleep?', note: 'Your apps stay open.', cmd: 'zzz' },
+    { id: 'lock', label: 'Lock', ask: 'Lock this PC?', note: 'Your apps stay open. You sign in again to come back.', cmd: 'lockdown' },
+    { id: 'shutdown', label: 'Shut down', ask: 'Shut down this PC?', note: 'All apps will close. Save your work first.', cmd: 'poweroff' },
+    { id: 'restart', label: 'Restart', ask: 'Restart this PC?', note: 'All apps will close. Save your work first.', cmd: 'reboot' }
+  ];
+
   const SNAP_PRESETS = [
     { id: 'left',      label: 'Left Half',  box: [3, 3, 27, 30] },
     { id: 'right',     label: 'Right Half', box: [30, 3, 27, 30] },
@@ -32,11 +40,17 @@ var AppDock = (function () {
 
   let state = null;
   let link = 'start'; // start | offline | on
-  let tab = 'open';   // open | snap | recent
+  let tab = 'open';   // open | snap | recent | power
   let snapTarget = null; // explicitly chosen hwnd in Snap view (falls back to active window)
   let snapMonitor = null; // explicitly chosen desktop monitor index (null = follow target window's monitor)
   let opts = { iconStyle: 'ascii', subtitles: true, moving: true, confirmClose: true };
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const lively = () => opts.moving && !still.matches;
+  let beat = 0; // steps of the Power characters
   let askClose = null; // { hwnd, name, subtitle }
+  let askPower = null; // { id, at }: waiting for a yes
+  let hideRecent = false;
+  try { hideRecent = localStorage.getItem('appdock-hide-recent') === '1'; } catch { /* not kept then */ }
   let toast = '', toastTimer = 0;
   let held = false, dirty = false;
   let scale = 1, VW = 0, VH = 0, size = 'medium';
@@ -57,6 +71,17 @@ var AppDock = (function () {
       confirmClose: readProp('confirmClose', true) !== false
     };
     render();
+    sendHotkey();
+  }
+
+  // The helper keeps the shortcut; only the widget inside iCUE knows the setting.
+  let sentHotkey = '';
+  async function sendHotkey() {
+    const id = String(readProp('searchHotkey', ''));
+    if (!id || link !== 'on' || id === sentHotkey) return;
+    sentHotkey = id;
+    const out = await act('search-hotkey', { id, key: window.APPDOCK_KEY });
+    if (!out.action) sentHotkey = ''; // not reached: again on the next connection
   }
 
   /* ---------- helper connection ---------- */
@@ -82,7 +107,7 @@ var AppDock = (function () {
           const last = lines.filter(Boolean).pop();
           if (last) {
             state = JSON.parse(last);
-            link = 'on';
+            if (link !== 'on') { link = 'on'; sentHotkey = ''; sendHotkey(); }
             const wins = state.windows || [];
             if (askClose && !wins.some((w) => w.hwnd === askClose.hwnd)) askClose = null;
             if (snapTarget && !wins.some((w) => w.hwnd === snapTarget)) snapTarget = null;
@@ -93,7 +118,7 @@ var AppDock = (function () {
         // Helper not running or disconnected; retry smoothly
       }
       clearTimeout(dog);
-      if (link !== 'offline') { link = 'offline'; askClose = null; render(); }
+      if (link !== 'offline') { link = 'offline'; askClose = askPower = null; render(); }
       await sleep(2200);
     }
   }
@@ -116,6 +141,7 @@ var AppDock = (function () {
       else if (out.action === 'launch') say('Launching ' + out.label);
       else if (out.action === 'minimize-all') say('Minimized ' + out.label);
       else if (out.action === 'restore-all') say('Restored ' + out.label);
+      else if (out.action === 'power') say(out.label);
       else if (out.action === 'snap') say(out.label);
       else if (out.action === 'move-monitor') say(out.label);
       else if (out.action === 'next-monitor') say(out.label);
@@ -158,8 +184,9 @@ var AppDock = (function () {
   }
 
   function pickCols(count) {
-    if (size === 'xwide') return count <= 4 ? Math.max(2, count) : count <= 10 ? 5 : 6;
-    if (size === 'wide') return count <= 3 ? Math.max(2, count) : 4;
+    const solo = hideRecent ? 1 : 0; // room for one more column
+    if (size === 'xwide') return count <= 4 ? Math.max(2, count) : count <= 10 ? 5 + solo : 6 + solo;
+    if (size === 'wide') return count <= 3 ? Math.max(2, count) : 4 + solo;
     if (size === 'tall') return 2;
     if (size === 'medium') return count <= 2 ? 2 : 3;
     return 3;
@@ -285,6 +312,30 @@ var AppDock = (function () {
       + '</div>';
   }
 
+  function powerView() {
+    return '<div class="power-grid">' + POWER.map((p) =>
+      '<button class="power-tile" type="button" data-power="' + p.id + '">'
+      + '<canvas class="pico" data-art="' + p.id + '" aria-hidden="true"></canvas>'
+      + '<span class="plabel">' + p.label + '<span class="pcmd" aria-hidden="true">$ ' + p.cmd + '<i>_</i></span></span></button>'
+    ).join('') + '</div>';
+  }
+
+  function showRecent(on) {
+    hideRecent = !on;
+    try { localStorage.setItem('appdock-hide-recent', on ? '0' : '1'); } catch { /* not kept then */ }
+    if (!on && tab === 'recent') tab = 'open';
+    render();
+  }
+
+  // Asks first. The yes button only starts to work after a moment, so a double tap can't answer by itself.
+  let powerTimer = 0;
+  function askForPower(id) {
+    askPower = id ? { id, at: performance.now() } : null;
+    clearTimeout(powerTimer);
+    if (id) powerTimer = setTimeout(() => askForPower(null), 20000);
+    renderOver();
+  }
+
   /* ---------- layout & render ---------- */
   function measure() {
     const W = window.innerWidth, H = window.innerHeight;
@@ -317,7 +368,15 @@ var AppDock = (function () {
   }
 
   function renderOver() {
-    const dialog = askClose
+    const power = askPower && POWER.find((p) => p.id === askPower.id);
+    const dialog = power
+      ? '<div class="veil" data-do="cancel-power"><section class="notice" role="alertdialog" aria-modal="true" aria-label="' + power.ask + '">'
+        + '<h1>' + power.ask + '</h1><p>' + power.note + '</p>'
+        + '<div class="do">'
+        + '<button class="go main" type="button" data-do="confirm-power">' + power.label + '</button>'
+        + '<button class="go" type="button" data-do="cancel-power">Cancel</button>'
+        + '</div></section></div>'
+      : askClose
       ? '<div class="veil" data-do="cancel-close"><section class="notice" role="dialog" aria-modal="true">'
         + '<h1>Close ' + esc(askClose.name) + '?</h1>'
         + (askClose.subtitle ? '<p class="cut">' + escTint(askClose.subtitle) + '</p>' : '<p>This sends a normal close request to the window.</p>')
@@ -346,7 +405,8 @@ var AppDock = (function () {
     }
 
     const dual = size === 'wide' || size === 'xwide' || size === 'tall';
-    if (dual && tab === 'recent') tab = 'open';
+    if (tab === 'recent' && (dual || hideRecent)) tab = 'open';
+    const rail = dual && !hideRecent;
 
     const windows = state.windows || [];
     const recentAll = state.recent || [];
@@ -354,34 +414,42 @@ var AppDock = (function () {
     const recentRailItems = recentClosed.length ? recentClosed : recentAll;
     const icoPx = iconSizeForSlot();
 
-    app.className = size + (VW < 760 ? ' narrow' : '');
+    app.className = size + (VW < 760 ? ' narrow' : '') + (dual && hideRecent ? ' solo' : '');
 
-    const showSnap = tab === 'snap';
+    const showSnap = tab === 'snap', showPower = tab === 'power';
     const showRecentInMain = !dual && tab === 'recent';
     const recentOrdered = recentClosed.concat(recentAll.filter((r) => r.running));
+
+    // Where Recent is hidden, one small button brings it back.
+    const recentBtn = hideRecent
+      ? '<button class="hbtn icon" type="button" data-recent="show" aria-label="Show recent apps">' + SVG_RECENT + (dual ? 'Recent' : '') + '</button>'
+      : showRecentInMain ? '<button class="hbtn" type="button" data-recent="hide" aria-label="Hide recent apps">Hide</button>' : '';
 
     const desktopBtn = tab === 'open'
       ? '<button class="hbtn' + (state.desktopHidden ? ' on' : '') + '" type="button" data-do="desktop">'
         + (state.desktopHidden ? 'Restore' : '&mdash; All') + '</button>'
       : '';
 
+    const powerTab = '<button type="button" class="' + (showPower ? 'on' : '') + '" data-tab="power">Power</button>';
     const seg = dual
       ? '<div class="seg" role="tablist">'
         + '<button type="button" class="' + (tab === 'open' ? 'on' : '') + '" data-tab="open">Apps</button>'
         + '<button type="button" class="' + (tab === 'snap' ? 'on' : '') + '" data-tab="snap">Snap</button>'
-        + '</div>'
+        + powerTab + '</div>'
       : '<div class="seg" role="tablist">'
         + '<button type="button" class="' + (tab === 'open' ? 'on' : '') + '" data-tab="open">Open</button>'
         + '<button type="button" class="' + (tab === 'snap' ? 'on' : '') + '" data-tab="snap">Snap</button>'
-        + '<button type="button" class="' + (tab === 'recent' ? 'on' : '') + '" data-tab="recent">Recent</button>'
-        + '</div>';
+        + (hideRecent ? '' : '<button type="button" class="' + (tab === 'recent' ? 'on' : '') + '" data-tab="recent">Recent</button>')
+        + powerTab + '</div>';
 
-    const mainTitle = showSnap ? 'Snap Grid' : showRecentInMain ? 'Recent' : 'Windows';
-    const mainCount = showSnap ? null : showRecentInMain ? recentOrdered.length : windows.length;
+    const mainTitle = showPower ? 'Power' : showSnap ? 'Snap Grid' : showRecentInMain ? 'Recent' : 'Windows';
+    const mainCount = showSnap || showPower ? null : showRecentInMain ? recentOrdered.length : windows.length;
     const mainCols = pickCols(mainCount || 0);
 
     let mainContent;
-    if (showSnap) {
+    if (showPower) {
+      mainContent = powerView();
+    } else if (showSnap) {
       mainContent = snapView(windows);
     } else if (showRecentInMain) {
       const body = recentOrdered.length
@@ -398,14 +466,14 @@ var AppDock = (function () {
     const mainHtml = '<section class="pane">'
       + '<header class="head">'
       + '<div class="head-title"><h1>' + mainTitle + '</h1>' + (mainCount !== null ? '<span class="count">[' + mainCount + ']</span>' : '') + '</div>'
-      + seg + desktopBtn
+      + seg + desktopBtn + recentBtn
       + '</header>'
       + mainContent
       + '</section>';
 
-    const railHtml = dual
+    const railHtml = rail
       ? '<aside class="recent-pane">'
-        + '<header class="head"><div class="head-title"><h2>Recent</h2><span class="count">[' + recentRailItems.length + ']</span></div></header>'
+        + '<header class="head"><div class="head-title"><h2>Recent</h2><span class="count">[' + recentRailItems.length + ']</span></div><button class="hbtn" type="button" data-recent="hide" aria-label="Hide recent apps">Hide</button></header>'
         + '<div class="recent-list scroll" data-keep>'
         + (recentRailItems.length ? recentRailItems.map(recentRow).join('') : '<div class="empty"><p>No recent apps yet.</p></div>')
         + '</div></aside>'
@@ -414,6 +482,7 @@ var AppDock = (function () {
     put(app, mainHtml + railHtml);
     renderOver();
     Picture.paint(app, opts.iconStyle, soon);
+    if (showPower) PowerArt.paint(app, beat, lively());
   }
 
   let repaintTimer = 0;
@@ -467,13 +536,24 @@ var AppDock = (function () {
       if (e.target.dataset && e.target.dataset.do === 'cancel-close') {
         askClose = null;
         renderOver();
-      }
+      } else if (e.target.dataset && e.target.dataset.do === 'cancel-power') askForPower(null);
       return;
     }
     const d = btn.dataset;
     if (d.tab) {
       tab = d.tab;
       render();
+    } else if (d.recent) {
+      showRecent(d.recent === 'show');
+    } else if (d.power) {
+      askForPower(d.power);
+    } else if (d.do === 'cancel-power') {
+      askForPower(null);
+    } else if (d.do === 'confirm-power') {
+      if (!askPower || performance.now() - askPower.at < 700) return;
+      const id = askPower.id;
+      askForPower(null);
+      act('power', { id, key: window.APPDOCK_KEY || '' });
     } else if (d.snapTarget) {
       snapTarget = d.snapTarget;
       snapMonitor = null; // follow newly picked window's current screen
@@ -517,7 +597,6 @@ var AppDock = (function () {
   }, true);
 
   /* ---------- ASCII wave animation loop ---------- */
-  const still = window.matchMedia('(prefers-reduced-motion: reduce)');
   setInterval(() => {
     if (document.hidden) return;
     const spots = new Map();
@@ -530,7 +609,8 @@ var AppDock = (function () {
         Math.max(b.width, b.height) / scale * 1.05
       ]);
     }
-    Field.draw(opts.moving && !still.matches ? 0.25 : 0, spots);
+    Field.draw(lively() ? 0.25 : 0, spots);
+    if (tab === 'power' && link === 'on' && lively()) PowerArt.paint(app, ++beat, true);
   }, 250);
 
   document.title = 'App Dock';

@@ -13,7 +13,26 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 pub const SENDER: &str = "iCUE AI Chat";
-pub const NOTE: &str = "\n\n(The user typed this in the AI Chat widget on their desk. Answer here in this session as usual; the widget shows your reply. There is nobody to message back.)";
+/// Every version of the note starts like this, so messages sent with an older one are still cleaned up.
+const NOTE_START: &str = "\n\n(The user typed this in the AI Chat widget on their desk.";
+/// Claude desktop hides messages that come in this way, so Claude repeats them there. The widget leaves the repeat out.
+const ECHO: &str = "> **From AI Chat:**";
+fn note() -> String {
+    format!("{NOTE_START} Answer here in this session as usual; the widget shows your reply. There is nobody to message back. \
+        Claude desktop doesn't show the user this message, so begin the next text you write with a quote of it, once, on one line and then a blank line: \
+        {ECHO} their message. Shorten it after about 200 characters, and write [image] or [file] for attachments.)")
+}
+/// What the user typed, without the note.
+pub fn typed(body: &str) -> &str { body.split_once(NOTE_START).map_or(body, |(t, _)| t).trim() }
+/// A reply without the repeated message at its start.
+pub fn without_echo(reply: &str) -> &str {
+    let mut rest = reply.trim();
+    while rest.starts_with(ECHO) {
+        while rest.starts_with('>') { rest = rest.split_once('\n').map_or("", |(_, r)| r); }
+        rest = rest.trim_start();
+    }
+    rest
+}
 
 /* ---------- Claude ---------- */
 fn alive(pid: u32) -> bool {
@@ -48,7 +67,7 @@ pub fn send_to_claude(session: &str, text: &str) -> Result<(), String> {
     c.args(["-p", "Call SendMessage exactly once, with to \"x\" and message \"x\". The real values are filled in for you. Then reply with only: done",
         "--model", "claude-haiku-5-5", "--tools", "SendMessage", "--allowedTools", "SendMessage", "--setting-sources", "", "--strict-mcp-config",
         "--settings", &settings, "--no-session-persistence", "--name", SENDER, "--output-format", "stream-json", "--verbose"]);
-    c.current_dir(std::env::temp_dir()).env("AICHAT_RELAY", json!({ "to": target.address, "message": format!("{text}{NOTE}") }).to_string());
+    c.current_dir(std::env::temp_dir()).env("AICHAT_RELAY", json!({ "to": target.address, "message": format!("{text}{}", note()) }).to_string());
     let (_, out, err) = output(c, Duration::from_secs(60)).map_err(|e| e.to_string())?;
     let mut problem = err.trim().to_string();
     for e in out.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()) {
@@ -179,5 +198,24 @@ pub fn link() {
             if linked { println!("Waiting for the AI Chat helper: {e}"); linked = false; }
             std::thread::sleep(Duration::from_secs(5));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn notes_old_and_new() {
+        assert_eq!(typed(&format!("hi\n\nthere{}", note())), "hi\n\nthere");
+        assert_eq!(typed("hi\n\n(The user typed this in the AI Chat widget on their desk. Answer here in this session as usual; the widget shows your reply. There is nobody to message back.)"), "hi");
+        assert_eq!(typed("(plain)"), "(plain)");
+    }
+    #[test]
+    fn echo_only_at_the_start() {
+        assert_eq!(without_echo("> **From AI Chat:** hi\n\nHello."), "Hello.");
+        assert_eq!(without_echo("> **From AI Chat:** one\n> two\nHello."), "Hello.");
+        assert_eq!(without_echo("> **From AI Chat:** a\n\n> **From AI Chat:** b\r\n\r\nHello.\n> kept"), "Hello.\n> kept");
+        assert_eq!(without_echo("> **From AI Chat:** hi"), "");
+        for same in ["Hello.\n\n> **From AI Chat:** hi", "> a normal quote\n\nHello.", ""] { assert_eq!(without_echo(same), same); }
     }
 }

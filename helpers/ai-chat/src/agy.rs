@@ -126,8 +126,13 @@ pub fn list_chats(linked: bool) -> Vec<Value> {
 }
 pub fn read_chat(id: &str) -> Option<Chat> {
     if !is_id(id) { return None; }
-    let list: Vec<Value> = messages(id, |m| m.iter().cloned().collect());
-    match rows().iter().find(|r| r.id == id) {
+    let mut list: Vec<Value> = messages(id, |m| m.iter().cloned().collect());
+    let all = rows();
+    let row = all.iter().find(|r| r.id == id);
+    // Antigravity keeps the pictures it makes next to the chat.
+    let bases = json!([row.and_then(folder), root().join("brain").join(id).to_string_lossy()]);
+    for m in &mut list { if m["text"].as_str().is_some_and(|t| t.contains("![")) { m["bases"] = bases.clone(); } }
+    match row {
         Some(r) => Some(Chat { project: name(&folder(r)), title: title(r).into(), working: working(r), messages: list }),
         None if list.is_empty() => None,
         None => Some(Chat { project: "No folder".into(), title: "New chat".into(), working: true, messages: list }),

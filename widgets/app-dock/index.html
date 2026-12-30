@@ -10,10 +10,11 @@
   <meta name="x-icue-property" content="showSubtitles" data-label="tr('Show window subtitles')" data-type="switch" data-default="true" />
   <meta name="x-icue-property" content="movingBackground" data-label="tr('Moving background')" data-type="switch" data-default="true" />
   <meta name="x-icue-property" content="confirmClose" data-label="tr('Confirm before closing')" data-type="switch" data-default="true" />
+  <meta name="x-icue-property" content="searchHotkey" data-label="tr('App search shortcut')" data-type="combobox" data-default="'win+alt+space'" data-values="[{'key':'win+alt+space','value':tr('Win + Alt + Space')},{'key':'alt+space','value':tr('Alt + Space')},{'key':'ctrl+space','value':tr('Ctrl + Space')},{'key':'ctrl+shift+space','value':tr('Ctrl + Shift + Space')},{'key':'alt+shift+space','value':tr('Alt + Shift + Space')},{'key':'off','value':tr('Off')}]" />
   <script type="application/json" id="x-icue-groups">
   [
     { "title": "tr('Display')", "properties": ["iconStyle", "showSubtitles", "movingBackground"] },
-    { "title": "tr('Behavior')", "properties": ["confirmClose"] }
+    { "title": "tr('Behavior')", "properties": ["confirmClose", "searchHotkey"] }
   ]
   </script>
 </head>
@@ -24,8 +25,10 @@
     <main id="app"></main>
     <div id="over"></div>
   </div>
+  <script src="scripts/key.js"></script>
   <script src="scripts/picture.js"></script>
   <script src="scripts/field.js"></script>
+  <script src="scripts/power.js"></script>
   <script src="scripts/widget.js"></script>
 </body>
 </html>

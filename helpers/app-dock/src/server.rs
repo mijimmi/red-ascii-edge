@@ -10,8 +10,12 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
+use crate::art::{ArtActionBody, ArtController};
 use crate::icons::IconCache;
+use crate::power;
+use crate::search;
 use crate::tracker::WindowTracker;
+use crate::wooting::{WootingActionBody, WootingController};
 
 #[derive(Deserialize)]
 struct ActionBody {
@@ -21,14 +25,23 @@ struct ActionBody {
     id: Option<String>,
     preset: Option<String>,
     monitor: Option<usize>,
+    key: Option<String>,
 }
 
 pub struct HttpServer {
     port: u16,
     tracker: Arc<WindowTracker>,
     icons: Arc<IconCache>,
+    art: Arc<ArtController>,
+    wooting: Arc<WootingController>,
     widget_dir: PathBuf,
+    art_widget_dir: PathBuf,
+    woot_widget_dir: PathBuf,
+    power_key: String,
+    dry_power: bool,
     streams: Arc<Mutex<Vec<TcpStream>>>,
+    art_streams: Arc<Mutex<Vec<TcpStream>>>,
+    woot_streams: Arc<Mutex<Vec<TcpStream>>>,
     stop: Arc<AtomicBool>,
 }
 
@@ -37,7 +50,13 @@ impl HttpServer {
         port: u16,
         tracker: Arc<WindowTracker>,
         icons: Arc<IconCache>,
+        art: Arc<ArtController>,
+        wooting: Arc<WootingController>,
         widget_dir: PathBuf,
+        art_widget_dir: PathBuf,
+        woot_widget_dir: PathBuf,
+        power_key: String,
+        dry_power: bool,
     ) -> Arc<Self> {
         let streams: Arc<Mutex<Vec<TcpStream>>> = Arc::new(Mutex::new(Vec::new()));
         let streams_cb = Arc::clone(&streams);
@@ -46,12 +65,34 @@ impl HttpServer {
             let mut guard = streams_cb.lock().unwrap();
             guard.retain_mut(|s| s.write_all(line.as_bytes()).is_ok() && s.flush().is_ok());
         });
+        let art_streams: Arc<Mutex<Vec<TcpStream>>> = Arc::new(Mutex::new(Vec::new()));
+        let art_cb = Arc::clone(&art_streams);
+        art.set_on_change(move |json| {
+            let line = format!("{json}\n");
+            let mut guard = art_cb.lock().unwrap();
+            guard.retain_mut(|s| s.write_all(line.as_bytes()).is_ok() && s.flush().is_ok());
+        });
+        let woot_streams: Arc<Mutex<Vec<TcpStream>>> = Arc::new(Mutex::new(Vec::new()));
+        let woot_cb = Arc::clone(&woot_streams);
+        wooting.set_on_change(move |json| {
+            let line = format!("{json}\n");
+            let mut guard = woot_cb.lock().unwrap();
+            guard.retain_mut(|s| s.write_all(line.as_bytes()).is_ok() && s.flush().is_ok());
+        });
         Arc::new(Self {
             port,
             tracker,
             icons,
+            art,
+            wooting,
             widget_dir,
+            art_widget_dir,
+            woot_widget_dir,
+            power_key,
+            dry_power,
             streams,
+            art_streams,
+            woot_streams,
             stop: Arc::new(AtomicBool::new(false)),
         })
     }
@@ -61,12 +102,20 @@ impl HttpServer {
 
         // Heartbeat thread (8s newline beat for NDJSON clients)
         let hb_streams = Arc::clone(&self.streams);
+        let hb_art = Arc::clone(&self.art_streams);
+        let hb_woot = Arc::clone(&self.woot_streams);
         let hb_stop = Arc::clone(&self.stop);
         thread::spawn(move || {
             while !hb_stop.load(Ordering::Relaxed) {
                 thread::sleep(Duration::from_secs(8));
                 let mut guard = hb_streams.lock().unwrap();
                 guard.retain_mut(|s| s.write_all(b"\n").is_ok() && s.flush().is_ok());
+                drop(guard);
+                let mut aguard = hb_art.lock().unwrap();
+                aguard.retain_mut(|s| s.write_all(b"\n").is_ok() && s.flush().is_ok());
+                drop(aguard);
+                let mut wguard = hb_woot.lock().unwrap();
+                wguard.retain_mut(|s| s.write_all(b"\n").is_ok() && s.flush().is_ok());
             }
         });
 
@@ -151,6 +200,102 @@ impl HttpServer {
 
         let (path, query) = raw_target.split_once('?').unwrap_or((raw_target, ""));
 
+        if method == "GET" && path == "/api/wooting/events" {
+            self.handle_woot_events(stream);
+            return;
+        }
+
+        if method == "GET" && path == "/api/wooting/state" {
+            let json = self.wooting.snapshot_json();
+            let _ = write_resp(
+                &mut stream,
+                200,
+                "application/json; charset=utf-8",
+                json.as_bytes(),
+                "no-store",
+            );
+            return;
+        }
+
+        if method == "POST" && path == "/api/wooting/action" {
+            let len = headers
+                .get("content-length")
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(0)
+                .min(16_384);
+            let mut body = vec![0u8; len];
+            if len > 0 && reader.read_exact(&mut body).is_err() {
+                return;
+            }
+            let resp_json = match serde_json::from_slice::<WootingActionBody>(&body) {
+                Ok(act) => self.wooting.dispatch(act),
+                Err(_) => r#"{"ok":false,"error":"Invalid JSON"}"#.to_string(),
+            };
+            let _ = write_resp(
+                &mut stream,
+                200,
+                "application/json; charset=utf-8",
+                resp_json.as_bytes(),
+                "no-store",
+            );
+            return;
+        }
+
+        if method == "GET" && (path == "/wooting-preview" || path.starts_with("/wooting-preview/")) {
+            let sub = path.strip_prefix("/wooting-preview").unwrap_or("/");
+            let rel = if sub.is_empty() || sub == "/" { "/" } else { sub };
+            self.serve_dir(&mut stream, &self.woot_widget_dir, rel);
+            return;
+        }
+
+        if method == "GET" && path == "/api/art/events" {
+            self.handle_art_events(stream);
+            return;
+        }
+
+        if method == "GET" && path == "/api/art/state" {
+            let json = self.art.snapshot_json();
+            let _ = write_resp(
+                &mut stream,
+                200,
+                "application/json; charset=utf-8",
+                json.as_bytes(),
+                "no-store",
+            );
+            return;
+        }
+
+        if method == "POST" && path == "/api/art/action" {
+            let len = headers
+                .get("content-length")
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(0)
+                .min(16_384);
+            let mut body = vec![0u8; len];
+            if len > 0 && reader.read_exact(&mut body).is_err() {
+                return;
+            }
+            let resp_json = match serde_json::from_slice::<ArtActionBody>(&body) {
+                Ok(act) => self.art.dispatch(act),
+                Err(_) => r#"{"ok":false,"error":"Invalid JSON"}"#.to_string(),
+            };
+            let _ = write_resp(
+                &mut stream,
+                200,
+                "application/json; charset=utf-8",
+                resp_json.as_bytes(),
+                "no-store",
+            );
+            return;
+        }
+
+        if method == "GET" && (path == "/art-preview" || path.starts_with("/art-preview/")) {
+            let sub = path.strip_prefix("/art-preview").unwrap_or("/");
+            let rel = if sub.is_empty() || sub == "/" { "/" } else { sub };
+            self.serve_dir(&mut stream, &self.art_widget_dir, rel);
+            return;
+        }
+
         if method == "GET" && path == "/api/events" {
             self.handle_events(stream);
             return;
@@ -201,7 +346,45 @@ impl HttpServer {
                     id: None,
                     preset: None,
                     monitor: None,
+                    key: None,
                 });
+            if parsed.action_type.as_deref() == Some("power") {
+                let origin = headers.get("origin").map(String::as_str);
+                let done = if power::allowed(&self.power_key, parsed.key.as_deref(), origin, self.port) {
+                    power::run(parsed.id.as_deref().unwrap_or(""), self.dry_power)
+                } else {
+                    Err("Not allowed. Import the App Dock widget again.")
+                };
+                let out = match done {
+                    Ok(label) => serde_json::json!({ "ok": true, "action": "power", "label": label }),
+                    Err(why) => serde_json::json!({ "ok": false, "action": "power", "error": why }),
+                };
+                let _ = write_resp(
+                    &mut stream,
+                    200,
+                    "application/json; charset=utf-8",
+                    out.to_string().as_bytes(),
+                    "no-store",
+                );
+                return;
+            }
+            if parsed.action_type.as_deref() == Some("search-hotkey") {
+                let origin = headers.get("origin").map(String::as_str);
+                let done = if power::allowed(&self.power_key, parsed.key.as_deref(), origin, self.port) {
+                    search::set_hotkey(parsed.id.as_deref().unwrap_or(""))
+                } else {
+                    Err("Not allowed. Import the App Dock widget again.")
+                };
+                let out = serde_json::json!({ "ok": done.is_ok(), "action": "search-hotkey", "error": done.err() });
+                let _ = write_resp(
+                    &mut stream,
+                    200,
+                    "application/json; charset=utf-8",
+                    out.to_string().as_bytes(),
+                    "no-store",
+                );
+                return;
+            }
             let result = self.tracker.execute_action(
                 parsed.action_type.as_deref().unwrap_or(""),
                 parsed.hwnd.as_deref(),
@@ -255,7 +438,65 @@ impl HttpServer {
         }
     }
 
+    fn handle_woot_events(&self, mut stream: TcpStream) {
+        let _ = stream.set_read_timeout(None);
+        let head = "HTTP/1.1 200 OK\r\n\
+            Content-Type: application/x-ndjson; charset=utf-8\r\n\
+            Cache-Control: no-store\r\n\
+            Access-Control-Allow-Origin: *\r\n\
+            Access-Control-Allow-Private-Network: true\r\n\
+            Connection: keep-alive\r\n\r\n";
+        if stream.write_all(head.as_bytes()).is_err() {
+            return;
+        }
+        let first = format!("{}\n", self.wooting.snapshot_json());
+        if stream.write_all(first.as_bytes()).is_err() || stream.flush().is_err() {
+            return;
+        }
+        if let Ok(writer) = stream.try_clone() {
+            self.woot_streams.lock().unwrap().push(writer);
+            let mut buf = [0u8; 16];
+            while !self.stop.load(Ordering::Relaxed) {
+                match stream.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+            }
+        }
+    }
+
+    fn handle_art_events(&self, mut stream: TcpStream) {
+        let _ = stream.set_read_timeout(None);
+        let head = "HTTP/1.1 200 OK\r\n\
+            Content-Type: application/x-ndjson; charset=utf-8\r\n\
+            Cache-Control: no-store\r\n\
+            Access-Control-Allow-Origin: *\r\n\
+            Access-Control-Allow-Private-Network: true\r\n\
+            Connection: keep-alive\r\n\r\n";
+        if stream.write_all(head.as_bytes()).is_err() {
+            return;
+        }
+        let first = format!("{}\n", self.art.snapshot_json());
+        if stream.write_all(first.as_bytes()).is_err() || stream.flush().is_err() {
+            return;
+        }
+        if let Ok(writer) = stream.try_clone() {
+            self.art_streams.lock().unwrap().push(writer);
+            let mut buf = [0u8; 16];
+            while !self.stop.load(Ordering::Relaxed) {
+                match stream.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+            }
+        }
+    }
+
     fn serve_widget(&self, stream: &mut TcpStream, url_path: &str) {
+        self.serve_dir(stream, &self.widget_dir, url_path);
+    }
+
+    fn serve_dir(&self, stream: &mut TcpStream, base_dir: &Path, url_path: &str) {
         let rel = if url_path == "/" {
             "index.html".to_string()
         } else {
@@ -265,8 +506,8 @@ impl HttpServer {
             let _ = write_resp(stream, 403, "text/plain", b"Forbidden", "no-store");
             return;
         }
-        let target = self.widget_dir.join(&rel);
-        let Ok(root_canon) = fs::canonicalize(&self.widget_dir) else {
+        let target = base_dir.join(&rel);
+        let Ok(root_canon) = fs::canonicalize(base_dir) else {
             let _ = write_resp(stream, 404, "text/plain", b"Not found", "no-store");
             return;
         };

@@ -20,6 +20,7 @@ struct Login { client: String, refresh: String, access: String, until: Option<In
 static LOGIN: Mutex<Option<Login>> = Mutex::new(None);
 static BLOCKED: Mutex<Option<Instant>> = Mutex::new(None); // Spotify asked for a break until then
 static PAGES: Mutex<Option<HashMap<String, (Instant, String)>>> = Mutex::new(None); // finished answers, which are far smaller than Spotify's own
+static COVERS: Mutex<Option<HashMap<String, (&'static str, Vec<u8>)>>> = Mutex::new(None); // small playlist cover thumbnails
 static NONCE: OnceLock<String> = OnceLock::new(); // proves a form post came from our own setup page
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 
@@ -142,11 +143,58 @@ fn me() -> Res<String> {
     login(|l| l.user = Some(u.clone()));
     Ok(u)
 }
+fn pick_image(o: &Value) -> &str {
+    let imgs: Vec<&Value> = l(o, "/images").filter(|i| !s(i, "/url").is_empty()).collect();
+    if imgs.is_empty() { return ""; }
+    // Prefer a compact thumbnail (~160-320px) so transfers stay tiny while remaining sharp at 84x84.
+    let best = imgs.iter().copied()
+        .filter(|i| i["width"].as_u64().is_some_and(|w| (100..=360).contains(&w)))
+        .min_by_key(|i| i["width"].as_u64().unwrap_or(9999))
+        .or_else(|| imgs.iter().copied().min_by_key(|i| i["width"].as_u64().unwrap_or(9999)))
+        .or_else(|| imgs.first().copied());
+    best.map_or("", |i| s(i, "/url"))
+}
 fn playlist(p: &Value, me: &str) -> Value {
     let total = p.pointer("/items/total").or(p.pointer("/tracks/total")).filter(|t| !t.is_null()); // renamed in February 2026
     // Spotify only hands over the songs of playlists you own or edit; the rest can still be played.
     let mine = s(p, "/owner/id") == me || p["collaborative"] == true;
-    row("playlist", p, format!("{}{}", s(p, "/owner/display_name"), total.map_or(String::new(), |t| format!("  {t} songs"))), mine)
+    let mut v = row("playlist", p, format!("{}{}", s(p, "/owner/display_name"), total.map_or(String::new(), |t| format!("  {t} songs"))), mine);
+    let img = pick_image(p);
+    if !img.is_empty() { v["img"] = Value::String(img.into()); }
+    v
+}
+
+fn spotify_cdn_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else { return false };
+    let host = rest.split('/').next().unwrap_or("");
+    if host.is_empty() || host.contains('@') || host.contains(':') || !host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.') {
+        return false;
+    }
+    let h = host.to_ascii_lowercase();
+    h.ends_with(".scdn.co") || h.ends_with(".spotifycdn.com")
+}
+
+fn detect_image_mime(b: &[u8]) -> Option<&'static str> {
+    if b.len() >= 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF { Some("image/jpeg") }
+    else if b.len() >= 8 && &b[..8] == b"\x89PNG\r\n\x1a\n" { Some("image/png") }
+    else if b.len() >= 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP" { Some("image/webp") }
+    else { None }
+}
+
+/// Fetches and caches a Spotify playlist cover thumbnail so the iCUE widget needs no extra domain permissions.
+pub fn cover(url: &str) -> Option<(&'static str, Vec<u8>)> {
+    if url.len() > 512 || !spotify_cdn_url(url) { return None; }
+    if let Some(hit) = lock(&COVERS).as_ref().and_then(|m| m.get(url)).cloned() {
+        return Some(hit);
+    }
+    let ans = request("GET", url, "", b"").ok()?;
+    if ans.status != 200 || ans.body.is_empty() || ans.body.len() > 1_500_000 { return None; }
+    let mime = detect_image_mime(&ans.body)?;
+    let mut cache = lock(&COVERS);
+    let map = cache.get_or_insert_default();
+    if map.len() >= 120 { map.clear(); }
+    map.insert(url.into(), (mime, ans.body.clone()));
+    Some((mime, ans.body))
 }
 fn page(rows: Vec<Value>, more: bool) -> Value { json!({ "status": "ready", "items": rows, "more": more }) }
 

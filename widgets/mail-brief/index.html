@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>tr('Mail Brief')</title>
+	<link rel="icon" type="image/svg+xml" href="resources/icon.svg" />
+	<link rel="stylesheet" href="styles/widget.css" />
+	<meta name="x-icue-property" content="showDetails" data-label="tr('Show mail details')" data-type="switch" data-default="true" />
+	<meta name="x-icue-property" content="movingBackground" data-label="tr('Moving background')" data-type="switch" data-default="true" />
+	<script type="application/json" id="x-icue-groups">
+	[
+		{ "title": "tr('Display')", "properties": ["showDetails", "movingBackground"] }
+	]
+	</script>
+</head>
+<body>
+	<div id="root">
+		<canvas id="field" aria-hidden="true"></canvas>
+		<main id="app"></main>
+		<div id="over"></div>
+	</div>
+	<script src="scripts/config.js"></script>
+	<script src="scripts/field.js"></script>
+	<script src="scripts/art.js"></script>
+	<script src="scripts/widget.js"></script>
+</body>
+</html>

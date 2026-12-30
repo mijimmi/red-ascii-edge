@@ -976,7 +976,7 @@ fn launch_exe(exe_path: &str) -> bool {
     }
 }
 
-fn force_foreground(hwnd: HWND) {
+pub fn force_foreground(hwnd: HWND) {
     unsafe {
         if !IsWindow(Some(hwnd)).as_bool() {
             return;
@@ -1205,7 +1205,7 @@ fn parse_hwnd(s: Option<&str>) -> Option<HWND> {
     }
 }
 
-fn now_ms() -> i64 {
+pub fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
@@ -1393,8 +1393,11 @@ fn list_desktop_monitors() -> Vec<MonitorRect> {
 }
 
 fn monitor_work_for(hwnd: HWND) -> Option<RECT> {
+    monitor_work(unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) })
+}
+
+pub fn monitor_work(hmon: HMONITOR) -> Option<RECT> {
     unsafe {
-        let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
         let mut mi = MONITORINFO {
             cbSize: size_of::<MONITORINFO>() as u32,
             ..Default::default()

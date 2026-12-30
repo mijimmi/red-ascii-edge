@@ -1,6 +1,6 @@
 "use strict";
 const $ = (s, el = document) => el.querySelector(s);
-const APPS = { claude: "Claude", agy: "Antigravity" };
+const APPS = { claude: "Claude", agy: "Antigravity", desk: "Claude Chat" }; // desk: regular chats from the Claude app, read only
 const KEY = "aichat";
 const prefs = Object.assign({ claude: null, agy: null, on: ["claude"], speak: false, side: true }, load());
 let models = { claude: [], agy: [] };
@@ -10,7 +10,8 @@ let busy = false;
 let online = false;
 let agyLinked = false;
 let pending = []; // sent to a live chat, not in its transcript yet
-let attachments = []; // [{ id, mediaType }] pasted/snapped images waiting to be sent
+let attachments = []; // waiting to be sent: { id, mediaType } for a picture, { id, name } for a file
+let picking = false;
 let pasting = false;
 let snapping = false;
 let choiceDraft = {}; // msgId -> { [qIndex]: Set<string> } for multi-question / multi-select
@@ -63,7 +64,7 @@ async function connect() {
     projects = s.projects;
     agyLinked = s.agyLinked;
     for (const app of ["claude", "agy"]) if (!models[app].some((m) => m.id === prefs[app])) prefs[app] = (models[app].find((m) => /neon-medium|sonnet/.test(m.id)) || models[app][0] || {}).id || null;
-    prefs.on = prefs.on.filter((a) => APPS[a]);
+    prefs.on = prefs.on.filter((a) => models[a]);
     if (!prefs.on.length) prefs.on = ["claude"];
     chat = s.chat || (await get("chat/new", {})).chat;
     if (chat.live) chat.messages = chat.live.messages;
@@ -100,6 +101,8 @@ function inline(s) {
     const raw = dbl !== undefined ? dbl.trim() : sng;
     return hold(`<code>${esc(raw)}</code>`);
   });
+  // Pictures. The helper has already looked up each path and says which ones it can show.
+  txt = txt.replace(/!\[([^\]\n]*)\]\(((?:[^()\n]|\([^()\n]*\))+)\)/g, (_, alt, ref) => hold(pictureHTML(pics[ref], alt)));
   txt = esc(txt);
   // Markdown links: keep clean link text (handles parentheses inside URLs like file:///... or wiki links).
   txt = txt.replace(/\[([^\]]+)\]\((?:[^()\s]|\([^()\s]*\))+\)/g, "$1");
@@ -165,7 +168,8 @@ function splitTableRow(line) {
   return line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
 }
 
-function markdown(src) {
+function markdown(src, found) {
+  pics = found || {};
   const out = [];
   const text = stripChoices(src);
   // Split fenced code blocks (3+ backticks, allowing optional leading spaces).
@@ -248,6 +252,13 @@ const icon = (app) => `<svg class="ico ico-${app}"><use href="#i-${app}"/></svg>
 const modelName = (app) => (models[app].find((m) => m.id === prefs[app]) || {}).name || "Not available";
 const imageUrl = (id) => AICHAT.base + "/api/image/" + encodeURIComponent(id) + "?token=" + encodeURIComponent(AICHAT.token);
 
+const FILE_ICON = '<svg><use href="#i-file"/></svg>';
+// What a message carries: as the chat keeps it, and as the helper wants it.
+function carried(list) {
+  const images = list.filter((a) => !a.name).map((a) => a.id), files = list.filter((a) => a.name).map(({ id, name }) => ({ id, name }));
+  const kept = { ...(images.length && { images }), ...(files.length && { files }) };
+  return { kept, sent: { ...kept, ...(files.length && { files: files.map((f) => f.id) }) } };
+}
 function splitMessageImages(m) {
   const imgs = Array.isArray(m.images) ? [...m.images] : [];
   let text = String(m.text || "");
@@ -255,9 +266,34 @@ function splitMessageImages(m) {
     if (!imgs.includes(id)) imgs.push(id);
     return "";
   }).replace(/\n{3,}/g, "\n\n").trim();
-  if (imgs.length && text === "Look at the attached image(s).") text = "";
-  return { text, imgs };
+  const files = (m.files || []).map((f) => f.name);
+  text = text.replace(/\n*\[Attached file: [^\]\n]*[\\/]files[\\/][0-9a-f-]{36}[\\/]([^\]\n]+)\]/gi, (_, name) => { files.push(name); return ""; }).trim();
+  if (/^Look at the attached (image|file)\(s\)\.$/.test(text) && (imgs.length || files.length)) text = "";
+  return { text, imgs, files };
 }
+
+// ---------- pictures from the agent ----------
+let pics = {}; // the pictures of the message being drawn: path as written -> { id, name } or { why, name }
+const sizes = {}; // id -> [width, height] once seen, so a redraw doesn't make the chat jump
+const NO_PICTURE = { missing: "This picture is no longer on your PC", big: "This picture is too big to show here", odd: "This file isn't a picture", web: "This picture isn't stored on your PC. Open the chat in its app to see it" };
+function pictureHTML(p, alt) {
+  const name = alt || p?.name || "Picture";
+  if (!p) return `<span class="shot off"><b>${esc(name)}</b></span>`; // still being written
+  if (!p.id) return `<span class="shot off"><b>${esc(name)}</b>${NO_PICTURE[p.why] || "This picture can't be shown"}</span>`;
+  const size = sizes[p.id], tall = Math.min(320, Math.round(innerHeight * 0.45));
+  const box = size ? `aspect-ratio:${size[0]}/${size[1]};width:${Math.round(Math.min(size[0], tall * size[0] / size[1]))}px` : `max-height:${tall}px`;
+  return `<button class="shot" type="button" data-preview-img="${esc(p.id)}" aria-label="Enlarge ${esc(name)}"><img src="${esc(imageUrl(p.id))}" data-pic="${esc(p.id)}" data-name="${esc(name)}" alt="${esc(name)}" style="${box}"></button>`;
+}
+let atEnd = true; // the chat was at its end before a picture came in, so keep it there
+document.addEventListener("load", (e) => {
+  const img = e.target, id = img.dataset?.pic;
+  if (!img.naturalWidth || !img.closest("#messages")) return;
+  if (id) sizes[id] = [img.naturalWidth, img.naturalHeight];
+  if (atEnd) $("#messages").scrollTop = 1e9;
+}, true);
+document.addEventListener("error", (e) => {
+  if (e.target.dataset?.pic) e.target.parentElement.outerHTML = pictureHTML({ why: "missing" }, e.target.dataset.name);
+}, true);
 
 // ---------- render ----------
 function renderAll() { renderHead(); renderMessages(true); renderComposer(); }
@@ -265,21 +301,21 @@ function renderAll() { renderHead(); renderMessages(true); renderComposer(); }
 const inProject = () => chat.project && chat.project !== "No folder";
 // Where this chat really lives. Always on screen, so it's clear whether the desktop app will see a message.
 function place() {
+  if (chat.live?.app === "desk") return { tag: "", text: { all: "From the Claude app. Read only", older: "Newer messages are in the Claude app", summary: "Only a summary is saved on this PC" }[chat.live.saved] };
   if (chat.live) {
     const app = chat.live.app === "claude" ? "Claude desktop" : "Antigravity app";
     if (!chat.live.connected) return { tag: "", text: chat.live.app === "claude" ? "Closed on your PC. Read only" : "Not linked. Read only" };
     return { tag: "LIVE", text: chat.live.needsYou ? `Needs you in ${app}` : `In ${app}` };
   }
   if (chat.copy) return { tag: "COPY", text: "Not in the desktop app" };
-  return null;
+  return { tag: "WIDGET", text: inProject() ? `${chat.title || "New chat"} \u00b7 not in the desktop app` : "Not in the desktop app" };
 }
 const locked = () => !!chat.live && !chat.live.connected;
 const modelLine = () => prefs.on.map(modelName).join(" + ");
 function renderHead() {
   $("#projectName").textContent = inProject() ? chat.project : chat.title || "New chat";
   const at = place();
-  if (at) $("#chatTitle").innerHTML = `${at.tag ? `<b class="tag ${at.tag.toLowerCase()}">${at.tag}</b>` : ""}${esc(at.text)}`;
-  else $("#chatTitle").textContent = inProject() ? [chat.title || "New chat", chat.branch].filter(Boolean).join(" \u00b7 ") : "No project";
+  $("#chatTitle").innerHTML = `${at.tag ? `<b class="tag ${at.tag.toLowerCase()}">${at.tag}</b>` : ""}${esc(at.text)}`;
   $(".who").hidden = $("#modelBtn").hidden = !!chat.live; // a live chat already has its own app and model
   const who = prefs.on.length > 1 ? "both" : prefs.on[0];
   for (const b of document.querySelectorAll("[data-who]")) b.setAttribute("aria-pressed", b.dataset.who === who);
@@ -317,36 +353,53 @@ function choicesHTML(m, last) {
   return `<div class="choices"><div class="qopts">${labels.map((l) => `<button class="choice" type="button" data-pick="${esc(l)}">${esc(l)}</button>`).join("")}</div></div>`;
 }
 
+// The checklist Claude keeps while it works, as in Claude desktop.
+const STEP = { completed: ["done", "Done"], in_progress: ["now", "Doing now"], pending: ["todo", "To do"] };
+function planHTML(plan, working) {
+  if (!plan) return "";
+  return `<div class="plan${working ? " busy" : ""}">${plan.old ? `<p class="old">Plan from before your last message</p>` : plan.intro ? `<p>${esc(plan.intro)}</p>` : ""}<ul>${plan.items.map((i) => {
+    const [cls, say] = STEP[i.status];
+    return `<li class="${cls}"><svg role="img" aria-label="${say}"><use href="#i-${cls}"/></svg><span>${inline(i.text)}</span></li>`;
+  }).join("")}</ul></div>`;
+}
+const deskActs = `<button class="btn" type="button" data-do="desk-open">${icon("desk")}Open in Claude</button><button class="btn" type="button" data-do="desk-copy">${icon("claude")}Reply in a copy</button>`;
 function messageHTML(m, last) {
   if (m.role === "user") {
-    const { text, imgs } = splitMessageImages(m);
-    const pics = imgs.length ? `<div class="msg-imgs">${imgs.map((id) => `<img src="${esc(imageUrl(id))}" data-preview-img="${esc(id)}" alt="Attached image" loading="lazy">`).join("")}</div>` : "";
-    const cls = !text && imgs.length ? " img-only" : "";
-    return `<div class="msg user${cls}">${pics}${esc(text)}${m.note ? `<small>${esc(m.note)}</small>` : ""}</div>`;
+    const { text, imgs, files } = splitMessageImages(m);
+    const pics = imgs.length ? `<div class="msg-imgs">${imgs.map((id) => `<img src="${esc(imageUrl(id))}" data-preview-img="${esc(id)}" alt="Attached image">`).join("")}</div>` : "";
+    const docs = files.length ? `<div class="msg-files">${files.map((f) => `<span>${FILE_ICON}<b>${esc(f)}</b></span>`).join("")}</div>` : "";
+    const cls = !text && (imgs.length || files.length) ? " img-only" : "";
+    return `<div class="msg user${cls}">${pics}${docs}${esc(text)}${m.note ? `<small>${esc(m.note)}</small>` : ""}</div>`;
   }
-  const other = m.app === "claude" ? "agy" : "claude";
+  const other = m.app === "agy" ? "claude" : "agy";
   const done = m.error ? `<p class="err">${esc(m.error)}</p>` : m.stopped ? `<p class="dim">Stopped.</p>` : "";
   const wait = m.live && !m.text ? `<p class="wait">${esc(m.status || "Thinking")}</p>` : "";
   const cleanText = stripChoices(m.text);
   const copy = !m.live && cleanText ? `<button class="copy-btn" type="button" data-copy-msg="${esc(m.id)}">Copy</button>` : "";
+  const sent = m.sent?.length ? `<div class="shots">${m.sent.map((p) => pictureHTML(p)).join("")}</div>` : "";
   const picks = choicesHTML(m, last);
-  const acts = last && !m.live && cleanText ? `<div class="acts"><button class="btn" type="button" data-say="${m.id}">Read aloud</button><button class="btn" type="button" data-ask="${other}">${icon(other)}Ask ${APPS[other]} about this</button></div>` : "";
+  const acts = last && !m.live && cleanText ? `<div class="acts"><button class="btn" type="button" data-say="${m.id}">Read aloud</button>${chat.live?.app === "desk" ? deskActs : ""}<button class="btn" type="button" data-ask="${other}">${icon(other)}Ask ${APPS[other]} about this</button></div>` : "";
   const model = m.name && m.name !== APPS[m.app] ? `<span>${esc(m.name)}</span>` : "";
-  return `<div class="msg" data-id="${m.id}" data-app="${m.app}"><div class="from">${icon(m.app)}${last || m.live ? `<canvas data-buddy="${m.app}" width="51" height="51"></canvas>` : ""}<b>${APPS[m.app]}</b>${model}${copy}</div><div class="body">${markdown(m.text)}${wait}${done}</div>${picks}${acts}</div>`;
+  return `<div class="msg" data-id="${m.id}" data-app="${m.app}"><div class="from">${icon(m.app)}${last || m.live ? `<canvas data-buddy="${m.app}" width="51" height="51"></canvas>` : ""}<b>${APPS[m.app]}</b>${model}${copy}</div><div class="body">${markdown(m.live ? m.text.replace(/!\[[^\]\n]*(\](\([^)\n]*)?)?$/, "") : m.text, m.pics)}${sent}${planHTML(m.plan, true)}${wait}${done}</div>${picks}${acts}</div>`;
 }
 
 function renderMessages(toEnd) {
   const box = $("#messages");
   const near = toEnd || box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+  if (!chat.messages.length && chat.live?.app === "desk") {
+    box.innerHTML = `<div class="hello"><p>Nothing saved for this chat yet</p><p>Open it in Claude and its messages show up here.</p><div class="acts"><button class="btn" type="button" data-do="desk-open">${icon("desk")}Open in Claude</button></div></div>`;
+    showLatest();
+    return;
+  }
   if (!chat.messages.length && !pending.length) {
     const ideas = inProject() ? ["Explain this project simply", "What should I work on next?", "Look for likely bugs"] : [];
-    box.innerHTML = `<div class="hello"><p>${inProject() ? `Ask about ${esc(chat.project)}` : "What do you want to ask?"}</p><p>${chat.live ? "Your first message starts a new chat in the Antigravity app." : inProject() ? "They can read this project's files but can't change them." : "Type below, or tap Talk and speak."}</p>
+    box.innerHTML = `<div class="hello"><p>${inProject() ? `Ask about ${esc(chat.project)}` : "What do you want to ask?"}</p><p>${chat.live ? "Your first message starts a new chat in the Antigravity app." : inProject() ? "They can read this project's files but can't change them." : "Type below, or tap Talk and speak."}</p>${chat.live ? "" : `<p>This chat stays in the widget. To talk to one that is open in Claude desktop, pick it from your chats.</p>`}
       <div class="acts">${ideas.map((t) => `<button class="btn" type="button" data-idea="${esc(t)}">${esc(t)}</button>`).join("") || `<button class="btn" type="button" data-do="project">Ask about a project</button><button class="btn only-narrow" type="button" data-do="replies">See your chats</button>`}</div></div>`;
     box.scrollTop = 0;
     showLatest();
     return;
   }
-  const list = chat.live ? [...chat.messages, ...pending, ...(chat.live.working ? [{ id: "live", role: "assistant", app: chat.live.app, text: "", live: true, status: "Working" }] : [])] : chat.messages;
+  const list = chat.live ? [...chat.messages, ...pending, ...(chat.live.working ? [{ id: "live", role: "assistant", app: chat.live.app, text: "", live: true, status: (pending.at(-1) || chat.messages.at(-1))?.role === "user" ? "Working on your message" : "Working", plan: chat.live.plan }] : [])] : chat.messages;
   const lastUser = list.findLastIndex((m) => m.role === "user");
   let html = "";
   for (let i = 0; i < list.length; i++) {
@@ -356,7 +409,9 @@ function renderMessages(toEnd) {
     if (m.role !== "user" && next && next.role !== "user" && next.app !== m.app) { html += `<div class="pair">${one(m, i)}${one(next, i + 1)}</div>`; i++; }
     else html += one(m, i);
   }
+  if (chat.live?.plan && !chat.live.working) html += `<div class="msg">${planHTML(chat.live.plan)}</div>`;
   box.innerHTML = html;
+  atEnd = near;
   if (near) box.scrollTop = box.scrollHeight;
   showLatest();
 }
@@ -389,9 +444,45 @@ function placeBuddies() {
   tickBuddies(buddyState, false);
 }
 
+// ---------- working chats in the list ----------
+// The app's own character runs along the row and lays down a trail of characters that burns out behind it.
+const TRAIL = "%#*+=-:.", RUN = { cell: 12, size: 34, h: 38 };
+const runners = {}; // app -> small canvas its character is drawn on
+function drawRunners(t) {
+  for (const c of document.querySelectorAll("canvas[data-run]")) {
+    const width = c.clientWidth;
+    if (!width) continue;
+    const dpr = devicePixelRatio || 1, app = c.dataset.run, g = c.getContext("2d"), who = setting("characters", true) !== false;
+    if (c.width !== Math.round(width * dpr)) { c.width = Math.round(width * dpr); c.height = RUN.h * dpr; }
+    const cols = Math.floor(width / RUN.cell), body = who ? Math.ceil(RUN.size / RUN.cell) : 0, last = Math.max(1, cols - body);
+    // There and back. Each row starts somewhere else, so two of them don't march in step.
+    const step = (t + c.dataset.at * 17) % (last * 2), right = step < last, at = right ? step : last * 2 - step;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, width, RUN.h);
+    g.font = '700 20px "Cascadia Mono", "Cascadia Code", Consolas, monospace';
+    g.textBaseline = "middle";
+    const [hot, cold] = app === "agy" ? ["#4fe3ff", "#1d5f6e"] : ["#ff914d", "#7a3a1c"];
+    for (let x = 0; x < cols; x++) {
+      if (who && x >= at && x < at + body) continue;
+      const behind = right ? at - x : x - at - body + 1; // 1 is right at its heels
+      const i = behind > 0 ? Math.floor((behind - 1) * 0.6 + ((x * 7 + t) % 3) * 0.5) : 99, lit = i < TRAIL.length;
+      g.fillStyle = i < 3 ? hot : lit ? cold : "#5a1614";
+      g.globalAlpha = i < 1 ? 1 : i < 5 ? 0.9 : lit ? 0.8 : 1;
+      g.fillText(lit ? TRAIL[i] : "\u00b7", x * RUN.cell, RUN.h / 2 + 4);
+    }
+    g.globalAlpha = 1;
+    if (!who) continue;
+    const b = runners[app] || (runners[app] = Object.assign(document.createElement("canvas"), { width: RUN.size, height: RUN.size }));
+    b.dataset.buddy = app;
+    drawBuddy(b, right ? "runright" : "runleft", t);
+    g.imageSmoothingEnabled = false;
+    g.drawImage(b, at * RUN.cell, 2);
+  }
+}
+
 function showLatest() {
   const box = $("#messages");
-  $("#latestBtn").hidden = box.scrollHeight - box.scrollTop - box.clientHeight < 160;
+  $("#latestBtn").hidden = atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 160;
   placeBuddies();
 }
 
@@ -450,9 +541,11 @@ function drawField() {
   }
 }
 const still = matchMedia("(prefers-reduced-motion: reduce)");
-let fieldTick = 0;
+let fieldTick = 0, runTick = 9;
 setInterval(() => {
-  if (document.hidden || !$("#field").clientWidth) return;
+  if (document.hidden) return;
+  drawRunners(still.matches ? runTick : ++runTick);
+  if (!$("#field").clientWidth) return;
   if (!still.matches && setting("movingBackground", true) !== false && (fieldTick++ & 1) === 0) drawField();
   if (chat) tickBuddies(buddyState, !still.matches);
 }, 160);
@@ -464,7 +557,7 @@ function renderSoon() { if (!frame) frame = requestAnimationFrame(() => { frame 
 function renderAttachments() {
   const box = $("#attachments");
   box.hidden = !attachments.length;
-  box.innerHTML = attachments.map((a, i) => `<div class="thumb"><img src="${esc(imageUrl(a.id))}" data-preview-img="${esc(a.id)}" alt="Pasted image"><button class="rm" type="button" data-rm-img="${i}" aria-label="Remove image">&times;</button></div>`).join("");
+  box.innerHTML = attachments.map((a, i) => a.name ? `<div class="thumb file">${FILE_ICON}<b>${esc(a.name)}</b><button class="rm" type="button" data-rm-img="${i}" aria-label="Remove ${esc(a.name)}">&times;</button></div>` : `<div class="thumb"><img src="${esc(imageUrl(a.id))}" data-preview-img="${esc(a.id)}" alt="Pasted image"><button class="rm" type="button" data-rm-img="${i}" aria-label="Remove image">&times;</button></div>`).join("");
 }
 
 function previewImage(id) {
@@ -503,7 +596,7 @@ async function prepareImageBlob(file) {
 
 async function uploadImageFile(file) {
   if (!online || !chat || locked()) return;
-  if (attachments.length >= MAX_IMAGES) { notice(`You can attach up to ${MAX_IMAGES} images per message.`); return; }
+  if (attachments.length >= MAX_IMAGES) { notice(`You can attach up to ${MAX_IMAGES} things per message.`); return; }
   pasting = true;
   renderComposer();
   try {
@@ -534,7 +627,7 @@ async function uploadImageFile(file) {
 
 async function pasteFromHelper(silentIfEmpty = false) {
   if (!online || !chat || locked() || pasting) return;
-  if (attachments.length >= MAX_IMAGES) { notice(`You can attach up to ${MAX_IMAGES} images per message.`); return; }
+  if (attachments.length >= MAX_IMAGES) { notice(`You can attach up to ${MAX_IMAGES} things per message.`); return; }
   pasting = true;
   renderComposer();
   try {
@@ -556,7 +649,7 @@ async function pasteFromHelper(silentIfEmpty = false) {
 
 async function snapScreen() {
   if (!online || !chat || locked() || snapping || busy) return;
-  if (attachments.length >= MAX_IMAGES) { notice(`You can attach up to ${MAX_IMAGES} images per message.`); return; }
+  if (attachments.length >= MAX_IMAGES) { notice(`You can attach up to ${MAX_IMAGES} things per message.`); return; }
   snapping = true;
   renderComposer();
   try {
@@ -571,6 +664,27 @@ async function snapScreen() {
     notice(e.message, true);
   }
   snapping = false;
+  renderComposer();
+}
+
+// Opens the normal Windows file window on the main screen and waits for a choice there.
+async function pickFiles() {
+  if (!online || !chat || locked() || picking) return;
+  if (attachments.length >= MAX_IMAGES) { notice(`You can attach up to ${MAX_IMAGES} things per message.`); return; }
+  picking = true;
+  renderComposer();
+  notice("Choose files on your main screen.", false, true);
+  try {
+    const r = await get("files/pick", {}), room = MAX_IMAGES - attachments.length;
+    attachments.push(...r.files.slice(0, room));
+    if (r.files.length) touchedAt = Date.now();
+    const problem = r.problem || (r.files.length > room ? `You can attach up to ${MAX_IMAGES} things per message.` : "");
+    if (problem) notice(problem, true); else hideNotice();
+    renderAttachments();
+  } catch (e) {
+    notice(e.message, true);
+  }
+  picking = false;
   renderComposer();
 }
 
@@ -598,6 +712,8 @@ function renderComposer() {
   send.disabled = (!busy && !input.value.trim() && !attachments.length) || (!!chat && locked()) || (busy && !!chat?.live);
   const stop = busy && !chat?.live;
   input.disabled = $("#micBtn").disabled = !!chat && locked();
+  $("#fileBtn").disabled = (!!chat && locked()) || picking;
+  $("#fileBtn .word").textContent = picking ? "..." : "File";
   $("#snapBtn").disabled = (!!chat && locked()) || snapping || busy;
   $("#snapBtn .word").textContent = snapping ? "..." : "Snap";
   $("#pasteBtn").disabled = (!!chat && locked()) || pasting || busy;
@@ -618,13 +734,33 @@ function notice(text, bad, stay) {
 }
 function hideNotice() { $("#notice").hidden = true; }
 
+// The chat list, newest first, under headings that say how long ago. s.at is when the last message was written.
+const workingSince = {}; // working chats stay in the order they started, so they don't swap places while they write
+function byTime(list) {
+  const now = Date.now(), midnight = new Date().setHours(0, 0, 0, 0), day = 86400000;
+  for (const id of Object.keys(workingSince)) if (!list.some((s) => s.id === id && s.state === "working")) delete workingSince[id];
+  for (const s of list) if (s.state === "working") workingSince[s.id] ||= s.at;
+  const groups = [["Working now", (s) => s.state === "working"], ["Last hour", (s) => now - s.at < 3600000], ["Today", (s) => s.at >= midnight],
+    ["Yesterday", (s) => s.at >= midnight - day], ["This week", (s) => s.at >= midnight - 6 * day], ["Older", () => true]].map(([name, fits]) => [name, fits, []]);
+  for (const s of [...list].sort((a, b) => b.at - a.at)) groups.find((g) => g[1](s))[2].push(s);
+  groups[0][2].sort((a, b) => workingSince[b.id] - workingSince[a.id]);
+  return groups.filter((g) => g[2].length).map(([name, , chats]) => [name, chats]);
+}
+function clock(t, group) {
+  const d = new Date(t), time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).toLowerCase().replace(" ", "");
+  if (group === "Last hour") return ago(t) === "now" ? "Just now" : ago(t);
+  if (group === "This week") return d.toLocaleDateString("en-US", { weekday: "short" }) + " " + time;
+  if (group === "Older") return d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(d.getFullYear() !== new Date().getFullYear() && { year: "numeric" }) });
+  return time;
+}
 let sessionsHTML = "";
 async function refreshSessions() {
   if (!online) return;
   let list;
   try { const s = await get("sessions"); list = s.sessions; agyLinked = s.agyLinked; } catch { return; }
-  const html = list.length ? list.map((s) => `<button class="session${chat?.origin === s.id ? " open" : ""}" type="button" data-${s.app === "agy" ? "agy" : "session"}="${s.id}">
-    <span class="top">${icon(s.app)}<span class="name">${esc(s.title || s.project)}</span>${s.live ? `<b class="tag live">LIVE</b>` : ""}</span></button>`).join("")
+  const html = list.length ? byTime(list).map(([name, chats]) => `<div class="when"><h2>${name}</h2>${name === "Working now" ? `<span>${chats.length}</span>` : ""}</div>` + chats.map((s) => `<button class="session${chat?.origin === s.id ? " open" : ""}" type="button" data-${s.app === "claude" ? "session" : s.app}="${s.id}">
+    <span class="top">${icon(s.app)}<span class="name">${esc(s.title || s.project)}</span></span>
+    <span class="meta">${s.state === "working" ? "" : `<b>${clock(s.at, name)}</b>`}${s.project && s.project !== "No folder" && s.project !== s.title ? `<span class="cut">${esc(s.project)}</span>` : ""}</span>${s.state === "working" ? `<canvas class="run" data-run="${s.app}" data-at="${s.id.charCodeAt(0) % 7}" role="img" aria-label="Working"></canvas>` : ""}</button>`).join("")).join("")
     : `<p class="empty">No chats yet. When Claude or Antigravity replies on your PC, it shows up here.</p>`;
   if (html !== sessionsHTML) $("#sessionList").innerHTML = sessionsHTML = html;
 }
@@ -633,8 +769,8 @@ async function refreshSessions() {
 async function send(text, on = prefs.on, useAttachments = true) {
   text = text.trim();
   const savedAttachments = useAttachments ? attachments.slice() : [];
-  const imgs = savedAttachments.map((a) => a.id);
-  if ((!text && !imgs.length) || busy || !chat) return;
+  const { kept, sent } = carried(savedAttachments);
+  if ((!text && !savedAttachments.length) || busy || !chat) return;
   choiceDraft = {};
   if (chat.live) return sendLive(text, savedAttachments, useAttachments);
   const targets = on.filter((a) => prefs[a]).map((a) => ({ app: a, model: prefs[a], name: modelName(a) }));
@@ -643,8 +779,8 @@ async function send(text, on = prefs.on, useAttachments = true) {
   hideNotice();
   get("voice/hush", {}).catch(() => {});
   const mine = chat;
-  mine.messages.push({ role: "user", text, ...(imgs.length && { images: imgs }) });
-  if (!mine.title) mine.title = text ? text.slice(0, 80) : imgs.length === 1 ? "Image" : "Images";
+  mine.messages.push({ role: "user", text, ...kept });
+  if (!mine.title) mine.title = text ? text.slice(0, 80) : kept.files?.[0].name || (kept.images.length === 1 ? "Image" : "Images");
   if (useAttachments) {
     $("#input").value = "";
     attachments = [];
@@ -654,7 +790,7 @@ async function send(text, on = prefs.on, useAttachments = true) {
   const find = (id) => mine.messages.find((m) => m.id === id);
   let ended = 0;
   try {
-    const res = await api("chat/send", { chat: mine.id, text, targets, ...(imgs.length && { images: imgs }) });
+    const res = await api("chat/send", { chat: mine.id, text, targets, ...sent });
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
     let buf = "";
     for (;;) {
@@ -693,8 +829,8 @@ async function send(text, on = prefs.on, useAttachments = true) {
 
 // Goes to the chat in the desktop app. The answer is read back from there.
 async function sendLive(text, savedAttachments = [], useAttachments = true) {
-  const imgs = savedAttachments.map((a) => a.id);
-  const mine = chat, item = { role: "user", text, ...(imgs.length && { images: imgs }), at: Date.now(), note: "Sending" };
+  const { kept, sent } = carried(savedAttachments);
+  const mine = chat, item = { role: "user", text, ...kept, at: Date.now(), note: "Sending" };
   busy = true;
   hideNotice();
   get("voice/hush", {}).catch(() => {});
@@ -706,7 +842,7 @@ async function sendLive(text, savedAttachments = [], useAttachments = true) {
   }
   renderAll();
   try {
-    await get("live/send", { chat: mine.id, text, ...(imgs.length && { images: imgs }) });
+    await get("live/send", { chat: mine.id, text, ...sent });
     item.note = `Sent. Waiting for ${APPS[mine.live.app]} to read it`;
   } catch (e) {
     pending = pending.filter((p) => p !== item);
@@ -731,17 +867,19 @@ async function followLive() {
     const v = await get("live/view", { chat: mine.id });
     if (chat !== mine) return;
     const was = mine.live, before = JSON.stringify([was, mine.messages.at(-1), pending.length]);
-    mine.live = { app: v.app, connected: v.connected, working: v.working, needsYou: v.needsYou };
+    mine.live = { app: v.app, connected: v.connected, working: v.working, needsYou: v.needsYou, plan: v.plan, saved: v.saved };
     mine.title = v.title; mine.messages = v.messages;
     pending = pending.filter((p) => !v.messages.some((m) => {
       if (m.role !== "user" || m.at <= p.at - 5000) return false;
-      if (p.images?.length) return p.images.every((id) => String(m.text || "").includes(id));
+      const ids = [...(p.images || []), ...(p.files || []).map((f) => f.id)];
+      if (ids.length) return ids.every((id) => String(m.text || "").includes(id) || m.images?.includes(id));
       return m.text === p.text;
     }));
     if (JSON.stringify([mine.live, mine.messages.at(-1), pending.length]) !== before) { renderHead(); renderMessages(); renderComposer(); }
     const last = mine.messages.at(-1);
+    if (was.working !== v.working) refreshSessions();
     if (was.working && !v.working) doneAt[v.app] = touchedAt = Date.now();
-    if (prefs.speak && was.working && !v.working && last?.role === "assistant") get("voice/speak", { text: last.text, app: last.app }).catch(() => {});
+    if (prefs.speak && was.working && !v.working && last?.role === "assistant" && last.text) get("voice/speak", { text: last.text, app: last.app }).catch(() => {});
   } catch { /* the helper reconnects by itself */ }
   if (chat === mine) liveTimer = setTimeout(followLive, 2000);
 }
@@ -759,7 +897,7 @@ async function openChat(options) {
     $("#app").dataset.view = "chat";
     if (chat.copy) { prefs.on = [chat.copy]; store(); }
     if (chat.copy && !options.copy) notice("This session is closed in Claude desktop, so this is a copy and your messages won't show there. To reply for real, open it on your PC first.", false, true);
-    else if (chat.live && !chat.live.connected) notice("To reply here, open Antigravity on your PC and turn on AI Chat Link under Automations.", false, true);
+    else if (chat.live?.app === "agy" && !chat.live.connected) notice("To reply here, open Antigravity on your PC and turn on AI Chat Link under Automations.", false, true);
     else hideNotice();
     renderAll();
     followLive();
@@ -843,7 +981,7 @@ async function showUsage() {
 }
 
 const newHere = () => openChat({ cwd: (inProject() && chat.cwd) || null });
-const copyOf = () => ({ copy: true, ...(chat.live.app === "agy" ? { agyId: chat.origin } : { sessionId: chat.origin }) });
+const copyOf = () => ({ copy: true, [{ agy: "agyId", desk: "deskId" }[chat.live.app] || "sessionId"]: chat.origin });
 function showReplies() { closeSheet(); $("#app").dataset.view = "sessions"; refreshSessions(); }
 // The chat list beside the chat, on wide sizes. The choice is remembered.
 function showSide(on) {
@@ -925,7 +1063,7 @@ document.addEventListener("paste", async (e) => {
   if (files.length) {
     e.preventDefault();
     for (const f of files) {
-      if (attachments.length >= MAX_IMAGES) { notice(`You can attach up to ${MAX_IMAGES} images per message.`); break; }
+      if (attachments.length >= MAX_IMAGES) { notice(`You can attach up to ${MAX_IMAGES} things per message.`); break; }
       await uploadImageFile(f);
     }
     return;
@@ -937,7 +1075,8 @@ document.addEventListener("paste", async (e) => {
 document.addEventListener("click", (e) => {
   const at = (s) => e.target.closest(s);
   let b;
-  if (at("#snapBtn")) snapScreen();
+  if (at("#fileBtn")) pickFiles();
+  else if (at("#snapBtn")) snapScreen();
   else if (at("#pasteBtn")) pasteFromHelper(false);
   else if ((b = at("[data-rm-img]"))) { attachments.splice(+b.dataset.rmImg, 1); renderAttachments(); renderComposer(); }
   else if ((b = at("[data-preview-img]"))) previewImage(b.dataset.previewImg);
@@ -973,6 +1112,9 @@ document.addEventListener("click", (e) => {
   else if (at("#latestBtn")) $("#messages").scrollTop = 1e9;
   else if ((b = at("[data-session]"))) openChat({ sessionId: b.dataset.session });
   else if ((b = at("[data-agy]"))) openChat({ agyId: b.dataset.agy });
+  else if ((b = at("[data-desk]"))) openChat({ deskId: b.dataset.desk });
+  else if (at("[data-do=desk-open]")) get("desk/open", { chat: chat.id }).then(() => notice("Opening it in Claude. New messages show up here once the app has saved them.")).catch((x) => notice(x.message, true));
+  else if (at("[data-do=desk-copy]")) openChat(copyOf());
   else if (!chat) return;
   else if (at("#speakBtn")) toggleSpeak();
   else if (at("#newBtn")) newHere();
@@ -1013,4 +1155,4 @@ showSide(prefs.side);
 renderComposer();
 applySettings();
 connect();
-setInterval(() => { if (!document.hidden) refreshSessions(); }, 8000);
+setInterval(() => { if (!document.hidden) refreshSessions(); }, 5000);

@@ -1,0 +1,16 @@
+{
+  "author": "Jimmy",
+  "id": "com.local.artmode",
+  "name": "Art Mode",
+  "description": "Tactile artist macro deck and rotary brush dial in red and black ASCII, with auto-switching presets for Clip Studio Paint and Moko Paint. Shares the lightweight App Dock Helper on this PC.",
+  "version": "1.0.0",
+  "preview_icon": "resources/icon.svg",
+  "min_app_version": "5.54",
+  "min_framework_version": "1.10.0",
+  "os": [{ "platform": "windows" }],
+  "supported_devices": [{ "type": "dashboard_lcd", "features": ["sensor-screen"] }],
+  "interactive": true,
+  "permissions": [
+    { "type": "url", "domain": "127.0.0.1", "port": 47865 }
+  ]
+}

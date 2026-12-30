@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>Art Mode</title>
+	<link rel="icon" type="image/svg+xml" href="resources/icon.svg" />
+	<link rel="stylesheet" href="styles/widget.css" />
+	<meta name="x-icue-property" content="defaultPreset" data-label="tr('Default preset')" data-type="combobox" data-default="'csp'" data-values="[{'key':'csp','value':tr('Clip Studio Paint')},{'key':'moko','value':tr('Moko Paint')}]" />
+	<meta name="x-icue-property" content="autoSwitch" data-label="tr('Auto-switch preset')" data-type="switch" data-default="true" />
+	<meta name="x-icue-property" content="movingBackground" data-label="tr('Moving background')" data-type="switch" data-default="true" />
+	<script type="application/json" id="x-icue-groups">
+	[
+		{ "title": "tr('Behavior')", "properties": ["defaultPreset", "autoSwitch"] },
+		{ "title": "tr('Display')", "properties": ["movingBackground"] }
+	]
+	</script>
+</head>
+<body>
+	<div id="root">
+		<canvas id="field" aria-hidden="true"></canvas>
+		<main id="app"></main>
+		<div id="over"></div>
+	</div>
+	<script src="scripts/field.js"></script>
+	<script src="scripts/dial.js"></script>
+	<script src="scripts/presets.js"></script>
+	<script src="scripts/widget.js"></script>
+</body>
+</html>
